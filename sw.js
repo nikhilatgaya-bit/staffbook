@@ -1,5 +1,5 @@
 // Bump VERSION whenever you upload new app files, so phones pick up the update.
-const VERSION = 'sb-v2.1.0';
+const VERSION = 'sb-v3.0.0';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'badge-96.png'];
 
 self.addEventListener('install', e => {

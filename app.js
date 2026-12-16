@@ -130,6 +130,11 @@
       if (v === 'approvals') return await renderApprovals();
       if (v === 'locations') return await renderLocations();
       if (v === 'settings') return await renderSettings();
+      if (v === 'salary') return await renderSalary();
+      if (v === 'pay') return await renderPay(h[2] || '');
+      if (v === 'slip') return await renderSlip(h[2], h[3]);
+      if (v === 'paylog') return await renderPayLog();
+      if (v === 'opening') return await renderOpening();
       if (v === 'account') return renderAccount();
       if (v === 'password') return renderPassword(false);
       return await renderHome();
@@ -250,11 +255,13 @@
     if (approver) tiles.push(['#/approvals', '✅', 'Approvals']);
     if (f && (hasPerm('staff_view') || isAdmin())) tiles.push(['#/team', '👥', 'Staff & Team']);
     if (S.me.onPayroll) tiles.push(['#/my', '📅', 'My Attendance']);
+    if (f && hasPerm('pay_view')) tiles.push(['#/salary', '💰', 'Salary & Payments']);
+    if (S.me.salaryView) tiles.push(['#/pay/' + S.me.id, '🧾', 'My Salary']);
     if (isAdmin()) tiles.push(['#/locations', '📍', 'Locations']);
     if (S.me.role === 'mainadmin') tiles.push(['#/firms', '🏢', 'Firms']);
     if (S.me.role === 'mainadmin') tiles.push(['#/settings', '🛠', 'Settings']);
     tiles.push(['#/account', '⚙', 'Account']);
-    const soon = [['💰', 'Salary'], ['🧾', 'Salary Slips'], ['🙂', 'Face Kiosk']];
+    const soon = [['🙂', 'Face Kiosk']];
     let body = '<div class="hello">Hello,<b>' + esc(S.me.name) + ' <span class="badge ' + esc(S.me.role) + '">' + ROLE[S.me.role] + '</span></b></div>';
     if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"><div class="card muted center">Loading today…</div></div>';
     if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first firm.</div>';
@@ -541,7 +548,7 @@
     if (id === 'new') {
       const f = curFirm();
       u = { id: '', name: '', mobile: '', role: newRole || 'staff', firmId: f ? f.id : '', accessFirms: [], perms: [], onPayroll: (newRole || 'staff') === 'staff',
-        payType: 'monthly', salary: '', weekOff: ['0'], weekOffPaid: true, selfie: false, breakOn: false, breakMin: '', shiftStart: '', shiftEnd: '', joinDate: todayStr(), active: true, canEdit: true, canReset: false };
+        payType: 'monthly', salary: '', weekOff: ['0'], weekOffPaid: true, salaryView: true, selfie: false, breakOn: false, breakMin: '', shiftStart: '', shiftEnd: '', joinDate: todayStr(), active: true, canEdit: true, canReset: false };
     } else {
       u = (await api('getUser', { id: id })).user;
     }
@@ -592,6 +599,7 @@
       '<label class="f"><span>Shift end</span><input type="time" id="shiftEnd" value="' + esc(u.shiftEnd) + '"' + dis + '></label></div>' +
       '<label class="f"><span>Weekly off day(s)</span><div class="days">' + DAYS.map((d, i) => '<label><input type="checkbox" class="wo" value="' + i + '"' + (u.weekOff.indexOf(String(i)) >= 0 ? ' checked' : '') + dis + '><span>' + d + '</span></label>').join('') + '</div></label>' +
       '<label class="chk"><input type="checkbox" id="weekOffPaid"' + (u.weekOffPaid ? ' checked' : '') + dis + '> Week off is paid</label>' +
+      '<label class="chk"><input type="checkbox" id="salaryView"' + (u.salaryView ? ' checked' : '') + dis + '> Can see own salary details &amp; slips</label>' +
       '<label class="chk"><input type="checkbox" id="selfie"' + (u.selfie ? ' checked' : '') + dis + '> Selfie + location punch in/out (staff app)</label>' +
       '<label class="chk"><input type="checkbox" id="breakOn"' + (u.breakOn ? ' checked' : '') + dis + '> Lunch break in/out</label>' +
       '<label class="f" id="breakBox" style="margin-top:10px"><span>Allowed break (minutes)</span><input type="number" id="breakMin" min="0" inputmode="numeric" value="' + esc(u.breakMin) + '"' + dis + '></label>' +
@@ -629,7 +637,7 @@
         onPayroll: role === 'staff' || $('#onPayroll').checked, firmId: $('#firmId').value, payType: $('#payType').value, salary: val('salary'),
         joinDate: val('joinDate'), shiftStart: val('shiftStart'), shiftEnd: val('shiftEnd'), weekOff: $$('.wo:checked').map(x => x.value),
         weekOffPaid: $('#weekOffPaid').checked, selfie: $('#selfie').checked, breakOn: $('#breakOn').checked, breakMin: val('breakMin'),
-        locations: $$('.lc:checked').map(x => x.value)
+        locations: $$('.lc:checked').map(x => x.value), salaryView: $('#salaryView').checked
       };
       if (d.onPayroll && d.salary === '') return toast('Enter salary / rate', true);
       try {
@@ -665,12 +673,15 @@
       '<label class="f"><span>Firm name</span><input type="text" id="fn" value="' + esc(f.name) + '"></label>' +
       '<label class="f"><span>Salary basis for monthly staff</span><select id="fb">' + Object.keys(BASIS).map(k => '<option value="' + k + '"' + (k === f.salaryBasis ? ' selected' : '') + '>' + BASIS[k] + '</option>').join('') + '</select>' +
       '<small class="muted">Per-day salary = monthly salary ÷ this number of days</small></label>' +
+      '<label class="f"><span>Address (for salary slip)</span><input type="text" id="fad" value="' + esc(f.address || '') + '"></label>' +
+      '<label class="f"><span>Phone (for salary slip)</span><input type="tel" id="fph" value="' + esc(f.phone || '') + '"></label>' +
+      '<label class="f"><span>Salary start month in StaffBook</span><input type="month" id="fsm" value="' + esc(f.startMonth || '') + '"><small class="muted">Months before this are ignored in salary. Set it to the month you stop using PagarBook.</small></label>' +
       (f.id ? '<label class="chk"><input type="checkbox" id="fa"' + (f.active ? ' checked' : '') + '> Active</label>' : '') +
       '<div class="gap"></div><button class="btn" id="fs">Save</button><div class="gap"></div><button class="btn ghost" id="fc">Cancel</button>');
     on('fc', closeModal);
     on('fs', async () => {
       try {
-        const r = await api('saveFirm', { firm: { id: f.id, name: val('fn'), salaryBasis: $('#fb').value, active: $('#fa') ? $('#fa').checked : true } });
+        const r = await api('saveFirm', { firm: { id: f.id, name: val('fn'), salaryBasis: $('#fb').value, active: $('#fa') ? $('#fa').checked : true, address: val('fad'), phone: val('fph'), startMonth: val('fsm') } });
         S.me = r.profile; if (!curFirm() && firmList().length) S.firm = firmList()[0].id;
         closeModal(); toast('Saved'); renderFirms();
       } catch (e) { toast(e.message, true); }
@@ -847,6 +858,230 @@
       try { await api('saveSettings', { settings: { halfDayHours: val('sh'), graceMin: val('sg'), defaultRadius: val('sr') } }); toast('Saved'); }
       catch (e) { toast(e.message, true); }
     });
+  }
+
+  // ================= SALARY (Phase 3) =================
+  const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function monName(m, long) { const p = m.split('-').map(Number); return long ? new Date(p[0], p[1] - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) : MN[p[1] - 1] + ' ' + p[0]; }
+  function rs(x) { x = Number(x) || 0; return (x < 0 ? '-₹' : '₹') + Math.abs(x).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+  function balTxt(x) { x = Number(x) || 0; return x >= 0 ? '<span class="pos">' + rs(x) + '</span>' : '<span class="neg">' + rs(x) + '</span>'; }
+
+  async function renderSalary() {
+    const f = curFirm();
+    if (!f || !hasPerm('pay_view')) return go('#/home');
+    const j = await api('salaryList', { firmId: f.id });
+    let b = '<div class="card"><div class="trow"><span class="muted">Total pending</span><b style="font-size:20px">' + balTxt(j.total) + '</b></div>' +
+      '<div class="trow muted"><span>Advance outstanding ' + rs(j.advTotal) + '</span><span>Loans ' + rs(j.loanTotal) + '</span></div>' +
+      '<div class="row2" style="margin-top:8px"><button class="btn ghost sm" id="plog">📒 Payment log</button>' + (j.canLock ? '<button class="btn ghost sm" id="opn">⚖ Opening balances</button>' : '') + '</div></div>';
+    b += '<div class="sec">Month lock</div><div class="card" style="padding:6px 14px">' + (j.months.length ? '' : '<div class="muted" style="padding:8px 0">No finished months yet.</div>') + j.months.map(m => '<div class="trow lockrow"><span>' + monName(m.month) + (m.locked ? ' <span class="badge admin">🔒 Locked</span>' : '') + '</span>' +
+      (m.locked ? (j.canUnlock ? '<button class="link unl" data-m="' + m.month + '">Unlock</button>' : '<small class="muted">by ' + esc(m.by) + '</small>') : (j.canLock ? '<button class="link lk" data-m="' + m.month + '">Lock salary</button>' : '<small class="muted">Open</small>')) + '</div>').join('') + '</div>';
+    b += '<div class="sec">Staff (' + j.list.length + ')</div><input type="text" class="search" id="q" placeholder="Search staff">';
+    b += j.list.map(s => '<div class="li" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="av">' + esc(initials(s.name)) + '</div><div class="t"><b>' + esc(s.name) + '</b><small>' +
+      esc(s.payType) + ' ₹' + Number(s.salary).toLocaleString('en-IN') + (s.advanceOut ? ' · Adv ' + rs(s.advanceOut) : '') + (s.loanOut ? ' · Loan ' + rs(s.loanOut) : '') + '</small></div><div class="amt">' + balTxt(s.balance) + '<small>Pending</small></div></div>').join('');
+    if (!j.list.length) b += '<div class="card muted center">No staff in this firm.</div>';
+    page('Salary & Payments', b, { firmSel: true, back: true });
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.li').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
+    $$('.li').forEach(li => li.onclick = () => go('#/pay/' + li.dataset.id));
+    on('plog', () => go('#/paylog'));
+    on('opn', () => go('#/opening'));
+    $$('.lk').forEach(x => x.onclick = () => confirmBox('Lock salary for ' + monName(x.dataset.m, true) + '?', 'Attendance, fines and payments of this month can no longer be changed. Loan EMIs are recorded. Only the main admin can unlock.', 'Lock', async () => {
+      await api('lockMonth', { firmId: f.id, month: x.dataset.m }); toast('Locked'); renderSalary();
+    }));
+    $$('.unl').forEach(x => x.onclick = () => confirmBox('Unlock ' + monName(x.dataset.m, true) + '?', 'Salary will be calculated live again and the month can be edited.', 'Unlock', async () => {
+      await api('unlockMonth', { firmId: f.id, month: x.dataset.m }); toast('Unlocked'); renderSalary();
+    }));
+  }
+
+  function confirmBox(title, text, btn, fn) {
+    modal('<h3>' + esc(title) + '</h3><p class="muted">' + esc(text) + '</p><button class="btn" id="cfY">' + esc(btn) + '</button><div class="gap"></div><button class="btn ghost" id="cfN">Cancel</button>');
+    on('cfN', closeModal);
+    on('cfY', async () => { try { await fn(); closeModal(); } catch (e) { toast(e.message, true); } });
+  }
+
+  async function renderPay(userId) {
+    const j = await api('salaryOverview', { userId: userId || S.me.id });
+    const own = j.user.id === S.me.id;
+    const fys = {};
+    j.months.forEach(m => { const p = m.month.split('-').map(Number); const fy = p[1] >= 4 ? p[0] : p[0] - 1; (fys[fy] = fys[fy] || []).push(m); });
+    const fyKeys = Object.keys(fys).sort().reverse();
+    if (!S.payFy || !fys[S.payFy]) S.payFy = fyKeys[0];
+    let b = '<div class="card"><div class="trow"><b>' + esc(j.user.name) + '</b><span class="muted">' + esc(j.user.payType) + ' ₹' + Number(j.user.salary).toLocaleString('en-IN') + '</span></div>' +
+      '<div class="tgrid"><div><small>' + (j.balance >= 0 ? 'Pending to pay' : 'Staff owes') + '</small><b>' + balTxt(j.balance) + '</b></div><div><small>Advance due</small><b>' + rs(j.advanceOut) + '</b></div><div><small>Loan due</small><b>' + rs(j.loanOut) + '</b></div></div></div>';
+    if (j.canAdd) b += '<div class="acts">' + [['payment', '💵 Payment'], ['advance', '➕ Advance'], ['adv_rec', '↩ Recover advance'], ['bonus', '🎁 Bonus'], ['deduction', '➖ Deduction'], ['loan', '🏦 Loan']]
+      .map(a => '<button class="btn ghost sm" data-a="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>';
+    if (j.loans.length) b += '<div class="sec">Loans</div>' + j.loans.map(l => '<div class="card loan"><div class="trow"><b>' + rs(l.amount) + '</b><span class="muted">' + esc(l.date) + '</span></div><div class="muted">EMI ' + rs(l.emi) + ' from ' + monName(l.startMonth) + ' · Outstanding <b>' + rs(l.outstanding) + '</b>' + (l.note ? ' · ' + esc(l.note) : '') + '</div>' +
+      (j.canAdd ? '<div class="row2" style="margin-top:6px"><button class="link emiC" data-l="' + esc(l.id) + '">Change this month\'s EMI</button><button class="link delL" data-l="' + esc(l.id) + '" style="color:var(--ab)">Delete loan</button></div>' : '') + '</div>').join('');
+    if (fyKeys.length > 1) b += '<div class="tabs">' + fyKeys.map(k => '<button data-fy="' + k + '" class="' + (k === S.payFy ? 'on' : '') + '">FY ' + k + '-' + String(Number(k) + 1).slice(2) + '</button>').join('') + '</div>';
+    else b += '<div class="sec">Salary overview' + (fyKeys.length ? ' · FY ' + fyKeys[0] + '-' + String(Number(fyKeys[0]) + 1).slice(2) : '') + '</div>';
+    b += (fys[S.payFy] || []).map(m => monthCard(m, j)).join('') || '<div class="card muted center">No salary yet.</div>';
+    page(own ? 'My Salary' : 'Salary', b, { back: true });
+    $$('.tabs button').forEach(t => t.onclick = () => { S.payFy = t.dataset.fy; renderPay(userId).catch(e => toast(e.message, true)); });
+    $$('.acts button').forEach(x => x.onclick = () => x.dataset.a === 'loan' ? loanForm(j) : entryForm(j, x.dataset.a));
+    $$('.slipB').forEach(x => x.onclick = () => go('#/slip/' + j.user.id + '/' + x.dataset.m));
+    $$('.mhead').forEach(x => x.onclick = () => x.parentNode.classList.toggle('open'));
+    $$('.delE').forEach(x => x.onclick = () => confirmBox('Delete this entry?', x.dataset.t, 'Delete', async () => { await api('deleteEntry', { id: x.dataset.e }); toast('Deleted'); renderPay(userId); }));
+    $$('.delL').forEach(x => x.onclick = () => confirmBox('Delete this loan?', 'The loan and its EMI changes will be removed.', 'Delete', async () => { await api('deleteLoan', { id: x.dataset.l }); toast('Deleted'); renderPay(userId); }));
+    $$('.emiC').forEach(x => x.onclick = () => entryForm(j, 'loan_emi', x.dataset.l));
+    const reload = () => renderPay(userId).catch(e => toast(e.message, true));
+    S._payReload = reload;
+  }
+
+  function monthCard(m, j) {
+    const d = m.days;
+    const rows = [['Earned (' + m.payable + ' days)', m.earned]];
+    if (m.bonus) rows.push(['Bonus / additions', m.bonus]);
+    if (m.fines) rows.push(['Fines (' + m.fineCount + ')', -m.fines]);
+    if (m.advRec) rows.push(['Advance recovery', -m.advRec]);
+    if (m.emi) rows.push(['Loan EMI', -m.emi]);
+    if (m.otherDed) rows.push(['Other deductions', -m.otherDed]);
+    const cur = m.month === j.today.slice(0, 7);
+    return '<div class="card mcard' + (cur ? ' open' : '') + '"><div class="mhead"><div><b>' + monName(m.month) + '</b>' + (m.locked ? ' <span class="badge admin">🔒</span>' : '') + (cur ? ' <span class="badge">So far</span>' : '') +
+      '<small>Payable days ' + m.payable + ' · Net ' + rs(m.net) + '</small></div><div class="amt">' + balTxt(m.closing) + '<small>Balance</small></div></div>' +
+      '<div class="mbody"><div class="muted" style="margin-bottom:6px">P ' + d.P + ' · HD ' + d.HD + ' · AB ' + d.AB + ' · PL ' + d.PL + ' · WO ' + d.WO + (d.WOu ? ' (+' + d.WOu + ' unpaid)' : '') + ' · ' + esc(m.basis) + '</div>' +
+      '<table class="tbl">' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + rs(r[1]) + '</td></tr>').join('') +
+      '<tr class="tot"><td>Net payable</td><td>' + rs(m.net) + '</td></tr><tr><td>Previous balance</td><td>' + rs(m.opening) + '</td></tr><tr><td>Paid this month</td><td>' + rs(-m.payments) + '</td></tr>' +
+      '<tr class="tot"><td>Closing balance</td><td>' + rs(m.closing) + '</td></tr></table>' +
+      (m.advGiven ? '<div class="muted">Advance given this month: ' + rs(m.advGiven) + '</div>' : '') +
+      (m.entries && m.entries.length ? '<div class="sec" style="margin-top:10px">Entries</div>' + m.entries.map(e => '<div class="entry"><div><b>' + esc(e.label) + '</b> ' + rs(e.amount) + (e.mode ? ' · ' + e.mode.toUpperCase() : '') +
+        '<small>' + esc(e.date) + (e.note ? ' · ' + esc(e.note) : '') + ' · by ' + esc(e.by) + '</small></div>' + (j.canAdd && !m.locked ? '<button class="link delE" data-e="' + esc(e.id) + '" data-t="' + esc(e.label + ' ' + rs(e.amount) + ' on ' + e.date) + '">✕</button>' : '') + '</div>').join('') : '') +
+      '<button class="btn ghost sm slipB" data-m="' + m.month + '" style="margin-top:10px">🧾 Salary slip</button></div></div>';
+  }
+
+  function entryForm(j, type, loanId) {
+    const T = { payment: 'Add payment', advance: 'Give advance', adv_rec: 'Recover advance', bonus: 'Add bonus / addition', deduction: 'Add deduction', loan_emi: 'Change loan EMI for a month' };
+    const cm = j.today.slice(0, 7);
+    const needMode = type === 'payment' || type === 'advance';
+    const needMonth = type === 'adv_rec' || type === 'loan_emi';
+    modal('<h3>' + T[type] + '</h3><div class="muted">' + esc(j.user.name) + (type === 'adv_rec' ? ' · Advance due ' + rs(j.advanceOut) : '') + (type === 'loan_emi' ? ' · enter 0 to skip EMI' : '') + '</div><div class="gap"></div>' +
+      '<label class="f"><span>Amount (₹)</span><input type="number" id="eA" min="0" step="any" inputmode="decimal"' + (type === 'adv_rec' ? ' value="' + j.advanceOut + '"' : '') + '></label>' +
+      (needMonth ? '<label class="f"><span>For salary month</span><input type="month" id="eM" max="' + cm + '" value="' + cm + '"></label>' : '<label class="f"><span>Date</span><input type="date" id="eD" max="' + j.today + '" value="' + j.today + '"></label>') +
+      (needMode ? '<label class="f"><span>Mode</span><div class="days"><label><input type="radio" name="eMo" value="cash" checked><span>Cash</span></label><label><input type="radio" name="eMo" value="upi"><span>UPI</span></label></div></label>' : '') +
+      '<label class="f"><span>Note (optional)</span><input type="text" id="eN" maxlength="200"></label>' +
+      '<button class="btn" id="eS">Save</button><div class="gap"></div><button class="btn ghost" id="eC">Cancel</button>');
+    on('eC', closeModal);
+    on('eS', async () => {
+      const mo = $('input[name=eMo]:checked');
+      try {
+        await api('addEntry', { userId: j.user.id, type: type, amount: val('eA'), date: needMonth ? j.today : val('eD'), month: needMonth ? val('eM') : '', mode: mo ? mo.value : '', note: val('eN'), loanId: loanId || '' });
+        closeModal(); toast('Saved'); S._payReload && S._payReload();
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+
+  function loanForm(j) {
+    const cm = j.today.slice(0, 7);
+    const p = cm.split('-').map(Number); const nm = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1);
+    modal('<h3>Give loan</h3><div class="muted">' + esc(j.user.name) + '</div><div class="gap"></div>' +
+      '<div class="row2"><label class="f"><span>Loan amount (₹)</span><input type="number" id="lA" min="0" inputmode="decimal"></label><label class="f"><span>Monthly EMI (₹)</span><input type="number" id="lE" min="0" inputmode="decimal"></label></div>' +
+      '<div class="row2"><label class="f"><span>Date given</span><input type="date" id="lD" max="' + j.today + '" value="' + j.today + '"></label><label class="f"><span>EMI starts from</span><input type="month" id="lS" value="' + nm + '"></label></div>' +
+      '<label class="f"><span>Mode</span><div class="days"><label><input type="radio" name="lMo" value="cash" checked><span>Cash</span></label><label><input type="radio" name="lMo" value="upi"><span>UPI</span></label></div></label>' +
+      '<label class="f"><span>Note (optional)</span><input type="text" id="lN" maxlength="200"></label><div class="muted" id="lInfo"></div>' +
+      '<button class="btn" id="lSv">Save</button><div class="gap"></div><button class="btn ghost" id="lC">Cancel</button>');
+    const info = () => { const a = Number(val('lA')), e = Number(val('lE')); $('#lInfo').textContent = a > 0 && e > 0 ? 'About ' + Math.ceil(a / e) + ' monthly EMIs' : ''; };
+    $('#lA').oninput = info; $('#lE').oninput = info;
+    on('lC', closeModal);
+    on('lSv', async () => {
+      try {
+        await api('addLoan', { userId: j.user.id, amount: val('lA'), emi: val('lE'), date: val('lD'), startMonth: val('lS'), mode: $('input[name=lMo]:checked').value, note: val('lN') });
+        closeModal(); toast('Loan saved'); S._payReload && S._payReload();
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+
+  async function renderSlip(userId, month) {
+    const j = await api('salarySlip', { userId: userId, month: month });
+    const m = j.month, d = m.days;
+    const earn = [['Salary earned', m.earned]]; if (m.bonus) earn.push(['Bonus / additions', m.bonus]);
+    const ded = []; if (m.fines) ded.push(['Fines', m.fines]); if (m.advRec) ded.push(['Advance recovery', m.advRec]); if (m.emi) ded.push(['Loan EMI', m.emi]); if (m.otherDed) ded.push(['Other deductions', m.otherDed]);
+    const n = Math.max(earn.length, ded.length, 1);
+    let tr = '';
+    for (let i = 0; i < n; i++) tr += '<tr><td>' + (earn[i] ? esc(earn[i][0]) : '') + '</td><td class="r">' + (earn[i] ? rs(earn[i][1]) : '') + '</td><td>' + (ded[i] ? esc(ded[i][0]) : '') + '</td><td class="r">' + (ded[i] ? rs(ded[i][1]) : '') + '</td></tr>';
+    const pays = j.entries.filter(e => e.type === 'payment');
+    const b = '<div class="slip" id="slip"><div class="sh"><h2>' + esc(j.firm.name) + '</h2>' + (j.firm.address ? '<div>' + esc(j.firm.address) + '</div>' : '') + (j.firm.phone ? '<div>📞 ' + esc(j.firm.phone) + '</div>' : '') +
+      '<div class="st2">Salary Slip – ' + monName(m.month, true) + '</div></div>' +
+      '<table class="kv"><tr><td>Name</td><td><b>' + esc(j.user.name) + '</b></td><td>Mobile</td><td>' + esc(j.user.mobile) + '</td></tr>' +
+      '<tr><td>Pay type</td><td>' + esc(j.user.payType) + ' ₹' + Number(j.user.salary).toLocaleString('en-IN') + '</td><td>Joining</td><td>' + esc(j.user.joinDate || '–') + '</td></tr></table>' +
+      '<table class="att"><tr><th>Present</th><th>Half Day</th><th>Absent</th><th>Paid Leave</th><th>Week Off</th><th>Payable days</th></tr><tr><td>' + d.P + '</td><td>' + d.HD + '</td><td>' + d.AB + '</td><td>' + d.PL + '</td><td>' + d.WO + '</td><td><b>' + m.payable + '</b></td></tr></table>' +
+      '<div class="muted" style="margin:4px 0 8px">' + esc(m.basis) + '</div>' +
+      '<table class="ed"><tr><th>Earnings</th><th class="r">₹</th><th>Deductions</th><th class="r">₹</th></tr>' + tr +
+      '<tr class="tot"><td>Total earnings</td><td class="r">' + rs(m.earned + m.bonus) + '</td><td>Total deductions</td><td class="r">' + rs(m.deductions) + '</td></tr></table>' +
+      '<table class="kv sum"><tr><td>Net payable for the month</td><td class="r"><b>' + rs(m.net) + '</b></td></tr><tr><td>Previous balance</td><td class="r">' + rs(m.opening) + '</td></tr>' +
+      '<tr><td>Paid this month' + (pays.length ? ' (' + pays.map(p => p.date.slice(8) + '/' + p.date.slice(5, 7) + ' ' + p.mode.toUpperCase() + ' ' + rs(p.amount)).join(', ') + ')' : '') + '</td><td class="r">' + rs(m.payments) + '</td></tr>' +
+      '<tr class="tot"><td>Balance ' + (m.closing >= 0 ? 'payable' : 'recoverable') + '</td><td class="r">' + rs(Math.abs(m.closing)) + '</td></tr></table>' +
+      ((j.advanceOut || j.loanOut) ? '<div class="muted">Advance outstanding ' + rs(j.advanceOut) + ' · Loan outstanding ' + rs(j.loanOut) + '</div>' : '') +
+      '<div class="sf"><span>Generated ' + esc(j.generated) + (m.locked ? ' · Final' : ' · Provisional') + '</span><span>Signature</span></div></div>' +
+      '<div class="noprint"><div class="gap"></div><button class="btn" id="prt">🖨 Print / Save as PDF</button>' + (j.canSend ? '<div class="gap"></div><button class="btn ghost" id="wa">Send on WhatsApp</button>' : '') + '</div>';
+    page('Salary Slip', b, { back: true });
+    on('prt', () => window.print());
+    on('wa', () => confirmBox('Send slip on WhatsApp?', 'A text summary of this slip will be sent to ' + j.user.name + ' (' + j.user.mobile + ') from the Tally WhatsApp number.', 'Send', async () => { await api('sendSlip', { userId: userId, month: month }); toast('Queued for WhatsApp'); }));
+  }
+
+  async function renderPayLog() {
+    const f = curFirm();
+    if (!f || !hasPerm('pay_view')) return go('#/home');
+    if (!S.logMonth) S.logMonth = todayStr().slice(0, 7);
+    const j = await api('paymentLog', { firmId: f.id, month: S.logMonth });
+    let b = '<label class="f"><span>Month</span><input type="month" id="lm" max="' + todayStr().slice(0, 7) + '" value="' + S.logMonth + '"></label>' +
+      '<div class="summary"><div><small>Total paid out</small><b>' + rs(j.total) + '</b></div><div><small>Cash</small><b>' + rs(j.cash) + '</b></div><div><small>UPI</small><b>' + rs(j.upi) + '</b></div></div>';
+    b += j.items.length ? '<div class="card" style="padding:4px 14px">' + j.items.map(x => '<div class="entry"><div><b>' + esc(x.name) + '</b> · ' + esc(x.label) + '<small>' + esc(x.date) + ' · ' + esc(x.mode.toUpperCase()) + (x.note ? ' · ' + esc(x.note) : '') + ' · by ' + esc(x.by) + '</small></div><b>' + rs(x.amount) + '</b></div>').join('') + '</div>'
+      : '<div class="card muted center">No payments this month.</div>';
+    page('Payment Log', b, { firmSel: true, back: true });
+    $('#lm').onchange = e => { if (e.target.value) { S.logMonth = e.target.value; renderPayLog().catch(er => toast(er.message, true)); } };
+  }
+
+  async function renderOpening() {
+    const f = curFirm();
+    if (!f || !isAdmin()) return go('#/home');
+    const j = await api('getOpening', { firmId: f.id });
+    let b = '<div class="info">Enter each person\'s balances on the day you move from PagarBook. <b>Pending</b> = salary you still owe them (use minus if they owe you). Advance and loan = amount they still have to repay.</div>' +
+      '<label class="f"><span>Salary start month in StaffBook</span><input type="month" id="osm" value="' + esc(j.startMonth || todayStr().slice(0, 7)) + '"></label>' +
+      '<div class="muted" style="margin-bottom:8px">Salary is calculated from this month onwards. Earlier months are ignored.</div>' +
+      '<button class="btn ghost" id="xl">📥 Import from Excel</button><input type="file" id="xlf" accept=".xlsx,.xls,.csv" class="hidden"><div class="muted center" id="xlMsg" style="margin:6px 0 10px">Columns needed: Mobile (or Name), Pending/Balance, Advance, Loan, EMI</div>';
+    b += j.list.map(s => '<div class="card ob" data-id="' + esc(s.id) + '" data-m="' + esc(s.mobile) + '" data-n="' + esc(s.name.toLowerCase()) + '"><b>' + esc(s.name) + '</b> <small class="muted">' + esc(s.mobile) + '</small>' +
+      '<div class="row4"><label><span>Pending</span><input type="number" step="any" class="oB" value="' + (s.balance || '') + '"></label><label><span>Advance</span><input type="number" step="any" class="oA" value="' + (s.advance || '') + '"></label>' +
+      '<label><span>Loan</span><input type="number" step="any" class="oL" value="' + (s.loan || '') + '"></label><label><span>EMI</span><input type="number" step="any" class="oE" value="' + (s.emi || '') + '"></label></div></div>').join('');
+    b += '<button class="btn" id="oS">Save opening balances</button>';
+    page('Opening Balances', b, { firmSel: true, back: true });
+    on('xl', () => $('#xlf').click());
+    $('#xlf').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try {
+        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+        const wb = XLSX.read(await file.arrayBuffer());
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+        let hi = rows.findIndex(r => r.some(c => /mobile|phone|name/i.test(String(c))));
+        if (hi < 0) throw new Error('Could not find a header row with Mobile or Name');
+        const H = rows[hi].map(c => String(c).toLowerCase());
+        const col = re => H.findIndex(h => re.test(h));
+        const cM = col(/mobile|phone|contact/), cN = col(/name/), cB = col(/pending|balance|due|closing/), cA = col(/advance/), cL = col(/loan/), cE = col(/emi|instal/);
+        let hit = 0;
+        rows.slice(hi + 1).forEach(r => {
+          const mob = cM >= 0 ? String(r[cM]).replace(/\D/g, '').slice(-10) : '';
+          const nm = cN >= 0 ? String(r[cN]).trim().toLowerCase() : '';
+          const card = $$('.ob').find(c => (mob && c.dataset.m === mob) || (nm && c.dataset.n === nm));
+          if (!card) return;
+          hit++;
+          const num = i => i >= 0 && r[i] !== '' ? Number(String(r[i]).replace(/[^\d.-]/g, '')) || 0 : null;
+          if (num(cB) !== null) $('.oB', card).value = num(cB);
+          if (num(cA) !== null) $('.oA', card).value = num(cA);
+          if (num(cL) !== null) $('.oL', card).value = num(cL);
+          if (num(cE) !== null) $('.oE', card).value = num(cE);
+        });
+        $('#xlMsg').textContent = 'Filled ' + hit + ' staff from the file. Check the numbers, then tap Save.';
+      } catch (er) { toast(er.message, true); }
+    };
+    on('oS', () => confirmBox('Save opening balances?', 'Earlier opening entries for these staff will be replaced.', 'Save', async () => {
+      const rows = $$('.ob').map(c => ({ userId: c.dataset.id, balance: $('.oB', c).value, advance: $('.oA', c).value, loan: $('.oL', c).value, emi: $('.oE', c).value }));
+      const bad = rows.find(r => Number(r.loan) > 0 && !(Number(r.emi) > 0));
+      if (bad) throw new Error('Enter the EMI for every loan');
+      const r = await api('saveOpening', { firmId: f.id, startMonth: val('osm'), rows: rows });
+      S.me = (await api('me')).profile;
+      toast('Saved for ' + r.saved + ' staff'); go('#/salary');
+    }));
+  }
+
+  function loadScript(src) {
+    return new Promise((res, rej) => { if ([].some.call(document.scripts, s => s.src === src)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load Excel reader. Check internet.')); document.head.appendChild(s); });
   }
 
   // ================= ACCOUNT =================
