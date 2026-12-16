@@ -228,6 +228,14 @@
   }
 
   async function logout() {
+    try {
+      if (pushSupported()) {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) { await api('removePush', { endpoint: sub.endpoint }, true); await sub.unsubscribe(); }
+        ls('sb_push_day', null);
+      }
+    } catch (_) { }
     try { await api('logout'); } catch (_) { }
     clearLogin(); go('#/home'); route();
   }
@@ -248,7 +256,7 @@
     tiles.push(['#/account', '⚙', 'Account']);
     const soon = [['💰', 'Salary'], ['🧾', 'Salary Slips'], ['🙂', 'Face Kiosk']];
     let body = '<div class="hello">Hello,<b>' + esc(S.me.name) + ' <span class="badge ' + esc(S.me.role) + '">' + ROLE[S.me.role] + '</span></b></div>';
-    if (S.me.selfie) body += '<div id="todayBox"><div class="card muted center">Loading today…</div></div>';
+    if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"><div class="card muted center">Loading today…</div></div>';
     if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first firm.</div>';
     if (!firmList().length && S.me.role !== 'mainadmin' && !S.me.onPayroll) body += '<div class="warnbox">No firm is assigned to you yet. Ask the main admin.</div>';
     body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + t[1] + '</span><span>' + t[2] + '</span>' +
@@ -261,7 +269,42 @@
     if (approver) api('listApprovals', { firmId: f.id }, true).then(j => {
       const c = $('#apCnt'); if (c && j.count) { c.textContent = j.count; c.classList.remove('hidden'); }
     }).catch(() => { });
-    if (S.me.selfie) loadToday();
+    if (S.me.selfie) { loadToday(); pushCard(); }
+  }
+
+  // ---- notifications (attendance reminders) ----
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function b64ToU8(b) { const p = '='.repeat((4 - b.length % 4) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); }
+  async function ensurePush(ask) {
+    if (!pushSupported()) throw new Error('This phone/browser does not support notifications');
+    if (ask && Notification.permission === 'default') await Notification.requestPermission();
+    if (Notification.permission !== 'granted') return false;
+    const key = (await api('pushKey', {}, true)).key;
+    if (!key) throw new Error('Reminder service is not ready yet. Please try again later.');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && ls('sb_vapid') && ls('sb_vapid') !== key) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    await api('savePush', { sub: sub.toJSON(), device: device() }, true);
+    ls('sb_vapid', key); ls('sb_push_day', todayStr() + '|' + S.me.id);
+    return true;
+  }
+  function pushCard() {
+    const box = $('#pushBox');
+    if (!box || !pushSupported()) return;
+    const perm = Notification.permission;
+    if (perm === 'granted') {
+      if (ls('sb_push_day') !== todayStr() + '|' + S.me.id) ensurePush(false).catch(() => { });
+      box.innerHTML = '';
+    } else if (perm === 'denied') {
+      box.innerHTML = '<div class="warnbox">🔕 Reminders are blocked. Allow notifications for this app in Chrome → ⋮ → Settings → Site settings → Notifications.</div>';
+    } else {
+      box.innerHTML = '<div class="card pushask"><b>🔔 Turn on attendance reminders</b><div class="muted">Get a reminder at your shift start and to punch out.</div><button class="btn sm" id="pushOn">Turn on</button></div>';
+      on('pushOn', async () => {
+        try { const okk = await ensurePush(true); box.innerHTML = okk ? '' : '<div class="warnbox">Notifications were not allowed.</div>'; if (okk) toast('Reminders turned on'); }
+        catch (e) { toast(e.message, true); }
+      });
+    }
   }
 
   async function loadToday() {
@@ -409,7 +452,7 @@
     if (s.weekOffDay) meta.push('Week off ' + (s.weekOffPaid ? '(paid)' : '(unpaid)'));
     if (s.note) meta.push('📝 ' + s.note);
     if (s.updatedBy) meta.push('by ' + s.updatedBy);
-    const badges = (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span>' : '');
+    const badges = (s.selfie && !s.pushOn ? '<span class="badge">🔕 Reminders off</span> ' : '') + (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span>' : '');
     const btns = canMark ? '<div class="st">' + ['P', 'HD', 'AB', 'PL', 'WO'].map(k => '<button data-s="' + k + '" class="' + k + (s.status === k ? ' on' : '') + '">' + k + '</button>').join('') + '</div>' : '';
     return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + (s.role !== 'staff' ? ' <span class="badge ' + s.role + '">' + ROLE[s.role] + '</span>' : '') + '</b>' + right + '</div>' +
       (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + btns + '</div>';
@@ -813,6 +856,7 @@
       (m.onPayroll ? '<div class="muted" style="margin-top:10px">Staff of: ' + esc(m.firmName) + '</div>' : '') + '</div>' +
       (m.role === 'mainadmin' ? '<button class="btn ghost" id="me">Edit my details</button><div class="gap"></div>' : '') +
       '<button class="btn ghost" id="cp">Change password</button><div class="gap"></div>' +
+      (m.selfie ? '<button class="btn ghost" id="np">🔔 Attendance reminders</button><div class="gap"></div>' : '') +
       '<button class="btn ghost hidden" id="inst">Install app on this phone</button><div class="gap"></div>' +
       '<button class="btn warn" id="lo">Log out</button>' +
       '<div class="credit">' + esc(APP) + ' · Developed by : Nikhil</div>';
@@ -820,6 +864,14 @@
     on('cp', () => go('#/password'));
     on('me', () => go('#/user/' + m.id));
     on('lo', logout);
+    on('np', async () => {
+      try {
+        const okk = await ensurePush(true);
+        if (!okk) return toast('Notifications are blocked for this app. Allow them in Chrome site settings.', true);
+        const r = await api('testPush');
+        toast(r.helperOnline ? 'Reminders are on. A test notification is on its way.' : 'Reminders are on, but the server helper looks offline.', !r.helperOnline);
+      } catch (e) { toast(e.message, true); }
+    });
     if (deferredPrompt) { $('#inst').classList.remove('hidden'); on('inst', () => { deferredPrompt.prompt(); deferredPrompt = null; $('#inst').classList.add('hidden'); }); }
   }
 

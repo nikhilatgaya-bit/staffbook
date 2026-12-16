@@ -153,3 +153,5 @@ input:disabled, select:disabled { background: #eef2f5; color: #6b7b88; }
 .punch .t { flex: 1; }
 .selfie { margin: 10px 0; max-width: 240px; color: var(--muted); font-size: 13px; }
 .btn.ok { background: var(--p); }
+.pushask { display: grid; gap: 6px; border: 1px dashed var(--accent); }
+.pushask .btn { justify-self: start; }
