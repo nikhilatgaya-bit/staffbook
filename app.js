@@ -135,6 +135,7 @@
       if (v === 'slip') return await renderSlip(h[2], h[3]);
       if (v === 'paylog') return await renderPayLog();
       if (v === 'opening') return await renderOpening();
+      if (v === 'kiosks') return await renderKiosks();
       if (v === 'account') return renderAccount();
       if (v === 'password') return renderPassword(false);
       return await renderHome();
@@ -258,17 +259,17 @@
     if (f && hasPerm('pay_view')) tiles.push(['#/salary', '💰', 'Salary & Payments']);
     if (S.me.salaryView) tiles.push(['#/pay/' + S.me.id, '🧾', 'My Salary']);
     if (isAdmin()) tiles.push(['#/locations', '📍', 'Locations']);
+    if (hasPerm('kiosk')) tiles.push(['#/kiosks', '🙂', 'Face Kiosk']);
     if (S.me.role === 'mainadmin') tiles.push(['#/firms', '🏢', 'Firms']);
     if (S.me.role === 'mainadmin') tiles.push(['#/settings', '🛠', 'Settings']);
     tiles.push(['#/account', '⚙', 'Account']);
-    const soon = [['🙂', 'Face Kiosk']];
     let body = '<div class="hello">Hello,<b>' + esc(S.me.name) + ' <span class="badge ' + esc(S.me.role) + '">' + ROLE[S.me.role] + '</span></b></div>';
     if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"><div class="card muted center">Loading today…</div></div>';
     if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first firm.</div>';
     if (!firmList().length && S.me.role !== 'mainadmin' && !S.me.onPayroll) body += '<div class="warnbox">No firm is assigned to you yet. Ask the main admin.</div>';
     body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + t[1] + '</span><span>' + t[2] + '</span>' +
       (t[0] === '#/approvals' ? '<em class="cnt hidden" id="apCnt"></em>' : '') + '</button>').join('') + '</div>';
-    body += '<div class="sec">Coming next</div><div class="tiles">' + soon.map(t => '<div class="tile soon"><span class="i">' + t[0] + '</span><span>' + t[1] + '</span></div>').join('') + '</div>';
+
     body += '<div class="credit">Developed by : Nikhil</div>';
     if (S.me.selfie) body += '<div style="height:70px"></div><div class="punchbar" id="punchBar"></div>';
     page(APP, body, { firmSel: true });
@@ -607,6 +608,7 @@
         : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') + '</div>' +
       '</div></div>';
 
+    if (u.id && u.onPayroll) b += '<div class="sec">Face (kiosk)</div><div class="card" id="faceBox"><span class="muted">Checking…</span></div>';
     if (!ro) b += '<button class="btn" id="saveU">' + (u.id ? 'Save changes' : 'Add') + '</button>';
     if (u.id && u.canReset) b += '<div class="gap"></div><button class="btn warn" id="resetP">Reset password to default</button>';
     if (!u.id) b += '<div class="muted center" style="margin-top:10px">Default password: ' + (u.role === 'admin' ? '54321' : '12345') + ' (must be changed on first login)</div>';
@@ -647,6 +649,12 @@
         history.back();
       } catch (e) { toast(e.message, true); }
     });
+    if ($('#faceBox')) api('faceStatus', { userId: u.id }, true).then(fs => {
+      const fb = $('#faceBox'); if (!fb) return;
+      fb.innerHTML = '<div class="li" style="box-shadow:none;padding:0;cursor:default"><div class="av" style="' + (fs.thumb ? 'background:url(' + fs.thumb + ') center/cover' : '') + '">' + (fs.thumb ? '' : '🙂') + '</div><div class="t"><b>' + (fs.enrolled ? 'Enrolled' : 'Not enrolled') + '</b><small>' + (fs.enrolled ? esc(fs.at) + ' by ' + esc(fs.by) : 'Needed for the face kiosk') + '</small></div></div>' +
+        (fs.canEnroll ? '<div class="row2" style="margin-top:10px"><a class="btn ghost sm" href="kiosk.html#enroll/' + esc(u.id) + '">' + (fs.enrolled ? 'Re-take face' : 'Enroll face') + '</a>' + (fs.enrolled ? '<button class="btn warn sm" id="rmF">Remove face</button>' : '<span></span>') + '</div>' : '');
+      on('rmF', () => confirmBox('Remove face?', u.name + ' will not be recognised by kiosks until enrolled again.', 'Remove', async () => { await api('removeFace', { userId: u.id }); toast('Removed'); renderUser(u.id); }));
+    }).catch(() => { const fb = $('#faceBox'); if (fb) fb.innerHTML = '<span class="muted">Not available</span>'; });
     on('resetP', () => {
       modal('<h3>Reset password?</h3><p>' + esc(u.name) + '\'s password will be set to <b>' + (u.role === 'admin' ? '54321' : '12345') + '</b>. They will be logged out and must set a new password at next login.</p>' +
         '<button class="btn warn" id="yes">Yes, reset</button><div class="gap"></div><button class="btn ghost" id="no">Cancel</button>');
@@ -1082,6 +1090,26 @@
 
   function loadScript(src) {
     return new Promise((res, rej) => { if ([].some.call(document.scripts, s => s.src === src)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load Excel reader. Check internet.')); document.head.appendChild(s); });
+  }
+
+  // ================= KIOSKS (Phase 4) =================
+  async function renderKiosks() {
+    if (!hasPerm('kiosk')) return go('#/home');
+    const j = await api('listKiosks');
+    const SL = { strict: 'Strict', normal: 'Normal', relaxed: 'Relaxed' };
+    let b = '<div class="info">To set up a kiosk, open <b>Kiosk mode</b> on the phone or tablet that will stay at the entrance, log in, and tick the businesses it serves. Then add (enroll) staff faces from the kiosk or from each staff member\'s page.</div>' +
+      '<a class="btn" href="kiosk.html">🙂 Open kiosk mode on this device</a><div class="gap"></div>';
+    b += j.kiosks.length ? j.kiosks.map(k => '<div class="card" data-id="' + esc(k.id) + '"><div class="trow"><b>' + esc(k.name) + '</b>' + (k.active ? '<span class="badge admin">Active</span>' : '<span class="badge off">Off</span>') + '</div>' +
+      '<div class="muted">' + esc(k.firms.join(', ')) + '</div><div class="muted">Last online: ' + esc(k.lastSeen || '–') + ' · Match ' + SL[k.settings.strict] + ' · Blink ' + k.settings.blink + ' · Repeat gap ' + k.settings.gapMin + ' min</div>' +
+      (k.canEdit ? '<div class="row2" style="margin-top:8px"><button class="btn ghost sm tg">' + (k.active ? 'Switch off' : 'Switch on') + '</button><button class="btn warn sm dl">Remove</button></div>' : '') + '</div>').join('')
+      : '<div class="card muted center">No kiosks yet.</div>';
+    page('Kiosks', b, { back: true });
+    $$('.card[data-id]').forEach(c => {
+      const k = j.kiosks.find(x => x.id === c.dataset.id);
+      const tg = $('.tg', c), dl = $('.dl', c);
+      if (tg) tg.onclick = async () => { try { await api('saveKioskSettings', { id: k.id, active: !k.active, settings: {} }); renderKiosks(); } catch (e) { toast(e.message, true); } };
+      if (dl) dl.onclick = () => confirmBox('Remove kiosk "' + k.name + '"?', 'That device will stop taking attendance. Faces stay saved.', 'Remove', async () => { await api('deleteKiosk', { id: k.id }); toast('Removed'); renderKiosks(); });
+    });
   }
 
   // ================= ACCOUNT =================

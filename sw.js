@@ -1,6 +1,6 @@
 // Bump VERSION whenever you upload new app files, so phones pick up the update.
-const VERSION = 'sb-v3.0.0';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'badge-96.png'];
+const VERSION = 'sb-v4.0.0';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'badge-96.png', 'kiosk.html', 'kiosk.js', 'kiosk.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
