@@ -16,6 +16,7 @@
     login: { step: 'mobile', mobile: '', sentTo: '', msg: '', warn: '' },
     attDate: '',
     teamTab: 'staff',
+    apTab: '',
     myMonth: ''
   };
   const app = document.getElementById('app');
@@ -126,9 +127,12 @@
       if (v === 'user') return await renderUser(h[2] || '', h[3] || '');
       if (v === 'firms') return await renderFirms();
       if (v === 'my') return await renderMy();
+      if (v === 'approvals') return await renderApprovals();
+      if (v === 'locations') return await renderLocations();
+      if (v === 'settings') return await renderSettings();
       if (v === 'account') return renderAccount();
       if (v === 'password') return renderPassword(false);
-      return renderHome();
+      return await renderHome();
     } catch (e) { toast(e.message, true); }
   }
 
@@ -229,23 +233,121 @@
   }
 
   // ================= HOME =================
-  function renderHome() {
+  let homeApprovalCount = null;
+  async function renderHome() {
     const f = curFirm();
     const tiles = [];
+    const approver = f && (hasPerm('punch_approve') || hasPerm('fine_approve') || hasPerm('att_mark'));
     if (f && hasPerm('att_view')) tiles.push(['#/attendance', '☑', 'Attendance']);
+    if (approver) tiles.push(['#/approvals', '✅', 'Approvals']);
     if (f && (hasPerm('staff_view') || isAdmin())) tiles.push(['#/team', '👥', 'Staff & Team']);
-    if (S.me.role === 'mainadmin') tiles.push(['#/firms', '🏢', 'Firms']);
     if (S.me.onPayroll) tiles.push(['#/my', '📅', 'My Attendance']);
+    if (isAdmin()) tiles.push(['#/locations', '📍', 'Locations']);
+    if (S.me.role === 'mainadmin') tiles.push(['#/firms', '🏢', 'Firms']);
+    if (S.me.role === 'mainadmin') tiles.push(['#/settings', '🛠', 'Settings']);
     tiles.push(['#/account', '⚙', 'Account']);
-    const soon = [['📍', 'Punch In/Out'], ['💰', 'Salary'], ['🙂', 'Face Kiosk']];
+    const soon = [['💰', 'Salary'], ['🧾', 'Salary Slips'], ['🙂', 'Face Kiosk']];
     let body = '<div class="hello">Hello,<b>' + esc(S.me.name) + ' <span class="badge ' + esc(S.me.role) + '">' + ROLE[S.me.role] + '</span></b></div>';
+    if (S.me.selfie) body += '<div id="todayBox"><div class="card muted center">Loading today…</div></div>';
     if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first firm.</div>';
     if (!firmList().length && S.me.role !== 'mainadmin' && !S.me.onPayroll) body += '<div class="warnbox">No firm is assigned to you yet. Ask the main admin.</div>';
-    body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + t[1] + '</span><span>' + t[2] + '</span></button>').join('') + '</div>';
+    body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + t[1] + '</span><span>' + t[2] + '</span>' +
+      (t[0] === '#/approvals' ? '<em class="cnt hidden" id="apCnt"></em>' : '') + '</button>').join('') + '</div>';
     body += '<div class="sec">Coming next</div><div class="tiles">' + soon.map(t => '<div class="tile soon"><span class="i">' + t[0] + '</span><span>' + t[1] + '</span></div>').join('') + '</div>';
     body += '<div class="credit">Developed by : Nikhil</div>';
+    if (S.me.selfie) body += '<div style="height:70px"></div><div class="punchbar" id="punchBar"></div>';
     page(APP, body, { firmSel: true });
     $$('.tile[data-h]').forEach(b => b.onclick = () => go(b.dataset.h));
+    if (approver) api('listApprovals', { firmId: f.id }, true).then(j => {
+      const c = $('#apCnt'); if (c && j.count) { c.textContent = j.count; c.classList.remove('hidden'); }
+    }).catch(() => { });
+    if (S.me.selfie) loadToday();
+  }
+
+  async function loadToday() {
+    try { drawToday((await api('getToday', {}, true)).today); }
+    catch (e) { const b = $('#todayBox'); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+  }
+
+  const PL = { in: 'Punch In', out: 'Punch Out', bstart: 'Break Start', bend: 'Break End' };
+  function hrs(m) { m = Number(m || 0); return Math.floor(m / 60) + 'h ' + pad(Math.round(m % 60)) + 'm'; }
+
+  function drawToday(t) {
+    const box = $('#todayBox'), bar = $('#punchBar');
+    if (!box) return;
+    const inP = t.punches.find(p => p.type === 'in'), outP = t.punches.slice().reverse().find(p => p.type === 'out');
+    const pend = t.punches.some(p => p.status === 'pending');
+    let h = '<div class="card today"><div class="trow"><b>Today</b><span class="muted">' + niceDate(t.date) + '</span></div>' +
+      (t.shift ? '<div class="muted">Shift ' + esc(t.shift) + (t.weekOffDay ? ' · Week-off day' : '') + '</div>' : '') +
+      '<div class="tgrid"><div><small>Punch In</small><b>' + (inP ? esc(inP.time) : '--:--') + '</b></div>' +
+      '<div><small>Punch Out</small><b>' + (outP ? esc(outP.time) : '--:--') + '</b></div>' +
+      '<div><small>Worked</small><b>' + (t.workedMin !== '' ? hrs(t.workedMin) : '–') + '</b></div></div>' +
+      (t.breakOn ? '<div class="muted">Break used: ' + hrs(t.breakMin) + ' of ' + t.allowedBreak + ' min allowed</div>' : '') +
+      (t.status ? '<div style="margin-top:6px">Status: <span class="tag ' + t.status + '">' + ST[t.status] + '</span></div>' : '') +
+      (pend ? '<div class="warnbox" style="margin:8px 0 0">Punch outside location – waiting for manager approval</div>' : '') +
+      (!t.hasLocations ? '<div class="warnbox" style="margin:8px 0 0">No punch location assigned to you yet. Your punches will need manager approval.</div>' : '') +
+      (t.punches.length ? '<div class="plist">' + t.punches.map(p => '<span>' + PL[p.type] + ' ' + esc(p.time) + (p.status === 'pending' ? ' ⏳' : p.status === 'rejected' ? ' ✖' : '') + '</span>').join('') + '</div>' : '') +
+      '</div>';
+    box.innerHTML = h;
+    if (!bar) return;
+    if (!t.next.length) { bar.innerHTML = '<div class="done">✔ Day complete</div>'; return; }
+    bar.innerHTML = t.next.map(n => '<button class="pbtn ' + n + '" data-t="' + n + '">' + PL[n] + '</button>').join('');
+    $$('.pbtn', bar).forEach(b => b.onclick = () => startPunch(b.dataset.t));
+  }
+
+  // ---- punch flow: selfie (front camera) + GPS ----
+  let camInput = null;
+  function startPunch(type) {
+    if (!navigator.geolocation) return toast('This phone does not support location', true);
+    const locP = new Promise((res, rej) => navigator.geolocation.getCurrentPosition(
+      p => res(p.coords), e => rej(new Error(e.code === 1 ? 'Location permission denied. Allow location for this app and try again.' : 'Could not get location. Turn on GPS and try again.')),
+      { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }));
+    locP.catch(() => { });
+    if (!camInput) {
+      camInput = document.createElement('input');
+      camInput.type = 'file'; camInput.accept = 'image/*'; camInput.setAttribute('capture', 'user');
+      camInput.style.display = 'none'; document.body.appendChild(camInput);
+    }
+    camInput.value = '';
+    camInput.onchange = async () => {
+      const file = camInput.files && camInput.files[0];
+      if (!file) return;
+      loading(true);
+      try {
+        const photo = await shrink(file, PL[type]);
+        const c = await locP;
+        loading(false);
+        const r = await api('punch', { type: type, lat: c.latitude, lng: c.longitude, acc: c.accuracy, photo: photo, device: device() });
+        const p = r.punch;
+        modal('<div class="center"><div style="font-size:46px">' + (p.inside ? '✅' : '⏳') + '</div><h3>' + esc(p.label) + ' at ' + esc(p.time) + '</h3>' +
+          (p.inside ? '<div class="muted">' + esc(p.locName) + ' (' + esc(p.distance) + ' m)</div>'
+            : '<div class="warnbox" style="margin-top:10px">Outside allowed location' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '') + '. Sent to manager for approval.</div>') +
+          '<div class="gap"></div><button class="btn" id="okP">OK</button></div>');
+        on('okP', closeModal);
+        drawToday(r.today);
+      } catch (e) { loading(false); toast(e.message, true); }
+    };
+    camInput.click();
+  }
+
+  function shrink(file, label) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const max = 640, sc = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.round(img.width * sc), h = Math.round(img.height * sc);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+        const txt = S.me.name + ' · ' + label + ' · ' + new Date().toLocaleString('en-IN');
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, h - 26, w, 26);
+        g.fillStyle = '#fff'; g.font = '14px sans-serif'; g.fillText(txt, 8, h - 8);
+        URL.revokeObjectURL(url);
+        res(cv.toDataURL('image/jpeg', 0.6));
+      };
+      img.onerror = () => rej(new Error('Could not read the photo'));
+      img.src = url;
+    });
   }
 
   // ================= ATTENDANCE BOARD =================
@@ -294,40 +396,68 @@
         } catch (e) { toast(e.message, true); }
       };
     });
-    $$('.staff .h').forEach(h => { if (h._bound) return; h._bound = true; h.onclick = () => dayLog(list.find(x => x.id === h.closest('.staff').dataset.id), j.canMark, f); });
+    $$('.staff .h').forEach(h => { if (h._bound) return; h._bound = true; h.onclick = () => dayDetail(h.closest('.staff').dataset.id, S.attDate, f.id, () => renderAttendance().catch(e => toast(e.message, true))); });
   }
 
   function staffCard(s, canMark) {
-    const right = s.status ? '<span class="tag ' + s.status + '">' + ST[s.status] + '</span>' : (s.weekOffDay ? '<span class="tag WO">Week-off day</span>' : '<span class="muted">Not marked</span>');
+    const fl = s.flags || [];
+    let right = s.status ? '<span class="tag ' + s.status + '">' + ST[s.status] + '</span>' : (s.weekOffDay ? '<span class="tag WO">Week-off day</span>' : '<span class="muted">Not marked</span>');
     const meta = [];
     if (s.shift) meta.push('Shift ' + s.shift);
     if (s.punchIn) meta.push('In ' + s.punchIn + (s.punchOut ? ' · Out ' + s.punchOut : ''));
+    if (s.workedMin !== '' && s.workedMin !== undefined) meta.push('Worked ' + hrs(s.workedMin));
     if (s.weekOffDay) meta.push('Week off ' + (s.weekOffPaid ? '(paid)' : '(unpaid)'));
     if (s.note) meta.push('📝 ' + s.note);
     if (s.updatedBy) meta.push('by ' + s.updatedBy);
+    const badges = (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span>' : '');
     const btns = canMark ? '<div class="st">' + ['P', 'HD', 'AB', 'PL', 'WO'].map(k => '<button data-s="' + k + '" class="' + k + (s.status === k ? ' on' : '') + '">' + k + '</button>').join('') + '</div>' : '';
     return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + (s.role !== 'staff' ? ' <span class="badge ' + s.role + '">' + ROLE[s.role] + '</span>' : '') + '</b>' + right + '</div>' +
-      (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + btns + '</div>';
+      (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + btns + '</div>';
   }
 
-  async function dayLog(s, canMark, f) {
-    let log = [];
-    try { log = (await api('getDayLog', { userId: s.id, date: S.attDate })).log; } catch (e) { return toast(e.message, true); }
-    const line = l => {
+  // Day detail (own day or, for managers, any staff's day)
+  async function dayDetail(userId, date, firmId, after) {
+    let d;
+    try { d = await api('getDay', { userId: userId, date: date }); } catch (e) { return toast(e.message, true); }
+    const pst = { ok: '', approved: '<span class="badge admin">Approved</span>', pending: '<span class="badge manager">Pending approval</span>', rejected: '<span class="badge off">Rejected</span>' };
+    const logLine = l => {
       if (l.action === 'att_mark') return (l.d.to === 'Cleared' ? 'Cleared mark' : 'Marked ' + l.d.to) + (l.d.from ? ' (was ' + l.d.from + ')' : '');
       if (l.action === 'att_note') return 'Note: ' + (l.d.note || '(removed)');
+      if (l.action === 'punch_approve') return 'Approved ' + l.d.type + ' ' + l.d.time;
+      if (l.action === 'punch_reject') return 'Rejected ' + l.d.type + ' ' + l.d.time;
+      if (l.action === 'missed_out_time') return 'Punch-out time entered: ' + l.d.time;
+      if (l.action === 'fine_applied') return l.d.type + ' applied ₹' + l.d.amount;
+      if (l.action === 'fine_pardoned') return l.d.type + ' pardoned';
       return l.action;
     };
-    modal('<h3>' + esc(s.name) + '</h3><div class="muted">' + niceDate(S.attDate) + '</div>' +
-      (log.length ? log.map(l => '<div class="log"><b>' + esc(line(l)) + '</b><br><span class="muted">By ' + esc(l.by) + ' on ' + esc(l.ts) + '</span></div>').join('') : '<div class="muted" style="margin:12px 0">No changes recorded for this day.</div>') +
-      (canMark ? '<label class="f" style="margin-top:12px"><span>Note</span><textarea id="note" rows="2" maxlength="300">' + esc(s.note) + '</textarea></label><button class="btn" id="saveNote">Save note</button>' : '') +
-      '<div class="gap"></div><button class="btn ghost" id="closeM">Close</button>');
+    let h = '<h3>' + esc(d.name) + '</h3><div class="muted">' + niceDate(d.date) + (d.shift ? ' · Shift ' + esc(d.shift) : '') + '</div>' +
+      '<div class="tgrid" style="margin:12px 0"><div><small>Status</small><b class="tag ' + d.status + '">' + (ST[d.status] || '–') + '</b></div>' +
+      '<div><small>In – Out</small><b>' + (d.punchIn || '--') + ' – ' + (d.punchOut || '--') + '</b></div>' +
+      '<div><small>Worked</small><b>' + (d.workedMin !== '' ? hrs(d.workedMin) : '–') + '</b></div></div>' +
+      (d.breakMin ? '<div class="muted">Break: ' + hrs(d.breakMin) + '</div>' : '') +
+      (d.note ? '<div class="info">📝 ' + esc(d.note) + '</div>' : '');
+    if (d.punches.length) {
+      h += '<div class="sec">Punches</div>' + d.punches.map(p =>
+        '<div class="punch"><div class="ph" data-p="' + esc(p.id) + '">' + (p.hasPhoto ? '📷' : (p.source === 'manual' ? '✍' : '')) + '</div><div class="t"><b>' + esc(p.label) + ' · ' + esc(p.time) + '</b> ' + (pst[p.status] || '') +
+        '<br><small class="muted">' + (p.source === 'manual' ? 'Entered by ' + esc(p.reviewedBy) : (p.inside ? '📍 ' + esc(p.locName) + ' (' + esc(p.distance) + ' m)' : '⚠ Outside' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '')) +
+        (p.lat ? ' · <a href="https://maps.google.com/?q=' + esc(p.lat) + ',' + esc(p.lng) + '" target="_blank">Map</a>' : '')) + '</small></div></div>').join('');
+    }
+    if (d.fines.length) h += '<div class="sec">Fines</div>' + d.fines.map(f => '<div class="log"><b>' + esc(f.label) + '</b> · ' + hrs(f.fineMin) + ' · ' + (f.status === 'pending' ? 'Pending' : f.status === 'pardoned' ? 'Pardoned' : '₹' + f.amount) + '</div>').join('');
+    if (d.log.length) h += '<div class="sec">Log</div>' + d.log.map(l => '<div class="log"><b>' + esc(logLine(l)) + '</b><br><span class="muted">By ' + esc(l.by) + ' on ' + esc(l.ts) + '</span></div>').join('');
+    if (d.canMark) h += '<label class="f" style="margin-top:12px"><span>Note</span><textarea id="note" rows="2" maxlength="300">' + esc(d.note) + '</textarea></label><button class="btn" id="saveNote">Save note</button>';
+    h += '<div class="gap"></div><button class="btn ghost" id="closeM">Close</button>';
+    modal(h);
     on('closeM', closeModal);
+    $$('.ph[data-p]').forEach(el => {
+      const p = d.punches.find(x => x.id === el.dataset.p);
+      if (!p || !p.hasPhoto) return;
+      el.onclick = async () => {
+        try { const r = await api('getPhoto', { punchId: p.id }, true); el.innerHTML = '<img src="' + r.photo + '">'; el.classList.add('big'); } catch (e) { toast(e.message, true); }
+      };
+    });
     on('saveNote', async () => {
-      try {
-        const r = await api('markAttendance', { firmId: f.id, date: S.attDate, userId: s.id, status: s.status, note: val('note') });
-        s.note = r.record.note; closeModal(); toast('Note saved'); renderAttendance();
-      } catch (e) { toast(e.message, true); }
+      try { await api('markAttendance', { firmId: firmId, date: date, userId: userId, note: val('note'), status: d.status }); closeModal(); toast('Note saved'); if (after) after(); }
+      catch (e) { toast(e.message, true); }
     });
   }
 
@@ -373,6 +503,9 @@
       u = (await api('getUser', { id: id })).user;
     }
     const me = S.me;
+    let locs = [];
+    try { locs = (await api('listLocations', {}, true)).locations.filter(l => l.active || (u.locations || []).indexOf(l.id) >= 0); } catch (_) { }
+    u.locations = u.locations || [];
     const isMainSelf = u.role === 'mainadmin';
     const ro = !u.canEdit;
     const dis = ro ? ' disabled' : '';
@@ -416,9 +549,11 @@
       '<label class="f"><span>Shift end</span><input type="time" id="shiftEnd" value="' + esc(u.shiftEnd) + '"' + dis + '></label></div>' +
       '<label class="f"><span>Weekly off day(s)</span><div class="days">' + DAYS.map((d, i) => '<label><input type="checkbox" class="wo" value="' + i + '"' + (u.weekOff.indexOf(String(i)) >= 0 ? ' checked' : '') + dis + '><span>' + d + '</span></label>').join('') + '</div></label>' +
       '<label class="chk"><input type="checkbox" id="weekOffPaid"' + (u.weekOffPaid ? ' checked' : '') + dis + '> Week off is paid</label>' +
-      '<label class="chk"><input type="checkbox" id="selfie"' + (u.selfie ? ' checked' : '') + dis + '> Selfie + location punch in/out (Phase 2)</label>' +
+      '<label class="chk"><input type="checkbox" id="selfie"' + (u.selfie ? ' checked' : '') + dis + '> Selfie + location punch in/out (staff app)</label>' +
       '<label class="chk"><input type="checkbox" id="breakOn"' + (u.breakOn ? ' checked' : '') + dis + '> Lunch break in/out</label>' +
       '<label class="f" id="breakBox" style="margin-top:10px"><span>Allowed break (minutes)</span><input type="number" id="breakMin" min="0" inputmode="numeric" value="' + esc(u.breakMin) + '"' + dis + '></label>' +
+      '<div id="locBox"><div class="sec">Can punch at</div>' + (locs.length ? locs.map(l => '<label class="chk"><input type="checkbox" class="lc" value="' + esc(l.id) + '"' + (u.locations.indexOf(l.id) >= 0 ? ' checked' : '') + dis + '> ' + esc(l.name) + ' <small class="muted">(' + l.radius + ' m)</small></label>').join('')
+        : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') + '</div>' +
       '</div></div>';
 
     if (!ro) b += '<button class="btn" id="saveU">' + (u.id ? 'Save changes' : 'Add') + '</button>';
@@ -436,10 +571,11 @@
       const pay = role === 'staff' || $('#onPayroll').checked;
       $('#payBox').classList.toggle('hidden', !pay);
       $('#breakBox').classList.toggle('hidden', !$('#breakOn').checked);
+      $('#locBox').classList.toggle('hidden', !$('#selfie').checked);
       const pt = $('#payType').value;
       $('#salLbl').textContent = pt === 'monthly' ? 'Monthly salary (₹)' : pt === 'daily' ? 'Daily wage (₹)' : 'Hourly rate (₹)';
     };
-    ['role', 'onPayroll', 'breakOn', 'payType'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
+    ['role', 'onPayroll', 'breakOn', 'payType', 'selfie'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
     sync();
 
     on('saveU', async () => {
@@ -449,7 +585,8 @@
         accessFirms: $$('.af:checked').map(x => x.value), perms: $$('.pm:checked').map(x => x.value),
         onPayroll: role === 'staff' || $('#onPayroll').checked, firmId: $('#firmId').value, payType: $('#payType').value, salary: val('salary'),
         joinDate: val('joinDate'), shiftStart: val('shiftStart'), shiftEnd: val('shiftEnd'), weekOff: $$('.wo:checked').map(x => x.value),
-        weekOffPaid: $('#weekOffPaid').checked, selfie: $('#selfie').checked, breakOn: $('#breakOn').checked, breakMin: val('breakMin')
+        weekOffPaid: $('#weekOffPaid').checked, selfie: $('#selfie').checked, breakOn: $('#breakOn').checked, breakMin: val('breakMin'),
+        locations: $$('.lc:checked').map(x => x.value)
       };
       if (d.onPayroll && d.salary === '') return toast('Enter salary / rate', true);
       try {
@@ -502,32 +639,171 @@
     if (!S.me.onPayroll) return go('#/home');
     const now = todayStr().slice(0, 7);
     if (!S.myMonth) S.myMonth = now;
-    const j = await api('myAttendance', { month: S.myMonth });
-    const map = {}; j.records.forEach(r => map[r.date] = r);
-    const p = S.myMonth.split('-').map(Number);
-    const first = new Date(p[0], p[1] - 1, 1).getDay();
-    const days = new Date(p[0], p[1], 0).getDate();
+    const j = await api('myMonth', { month: S.myMonth });
     const cnt = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0 };
-    let cells = DAYS.map(d => '<div class="dh">' + d[0] + '</div>').join('');
-    for (let i = 0; i < first; i++) cells += '<div></div>';
-    for (let d = 1; d <= days; d++) {
-      const ds = S.myMonth + '-' + pad(d);
-      const r = map[ds];
-      const st = r && r.status ? r.status : '';
-      if (st) cnt[st]++;
-      const fut = ds > j.today || (j.joinDate && ds < j.joinDate);
-      cells += '<div class="d ' + st + (fut ? ' fut' : '') + '"><b>' + d + '</b><span class="tag ' + st + '">' + (st || '') + '</span></div>';
-    }
-    const label = new Date(p[0], p[1] - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+    j.days.forEach(d => { if (cnt[d.status] !== undefined) cnt[d.status]++; });
+    const p = S.myMonth.split('-').map(Number);
+    const label = new Date(p[0], p[1] - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
     const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
     const nextM = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1);
-    const b = '<div class="datebar"><button id="pm">‹</button><input type="text" value="' + esc(label) + '" readonly><button id="nm"' + (S.myMonth >= now ? ' disabled' : '') + '>›</button></div>' +
-      '<div class="summary">' + [['Present', cnt.P, 'P'], ['Half Day', cnt.HD, 'HD'], ['Absent', cnt.AB, 'AB'], ['Paid Leave', cnt.PL, 'PL'], ['Week Off', cnt.WO, 'WO']].map(x => '<div><small>' + x[0] + '</small><b class="tag ' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>' +
-      '<div class="card"><div class="cal">' + cells + '</div></div>' +
-      '<div class="muted center">Week off: ' + (j.weekOff.length ? j.weekOff.map(i => DAYS[i]).join(', ') : 'none') + (j.weekOff.length ? (j.weekOffPaid ? ' (paid)' : ' (unpaid)') : '') + '</div>';
+    const pendN = j.days.filter(d => d.flags.indexOf('pending') >= 0).length;
+    let b = '<div class="datebar"><button id="pm">‹</button><input type="text" value="' + esc(label) + '" readonly><button id="nm"' + (S.myMonth >= now ? ' disabled' : '') + '>›</button></div>' +
+      '<div class="summary">' + [['Present', cnt.P, 'P'], ['Absent', cnt.AB, 'AB'], ['Half Day', cnt.HD, 'HD'], ['Week Off', cnt.WO, 'WO'], ['Paid Leave', cnt.PL, 'PL'], ['Fine', '₹' + Math.round(j.fineTotal), 'AB']]
+        .map(x => '<div><small>' + x[0] + '</small><b class="tag ' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>' +
+      (pendN ? '<div class="warnbox">● ' + pendN + ' approval(s) pending</div>' : '') +
+      '<div class="card" style="padding:4px 14px"><div class="sec" style="margin:10px 0 4px">Attendance Summary</div>';
+    if (!j.days.length) b += '<div class="muted center" style="padding:14px">No days yet.</div>';
+    b += j.days.map(d => {
+      const pp = d.date.split('-').map(Number); const dt = new Date(pp[0], pp[1] - 1, pp[2]);
+      const st = d.status ? ST[d.status] : (d.date === j.today ? (d.punchIn ? 'Present' : 'Not marked') : '–');
+      const extra = d.flags.indexOf('pending') >= 0 ? ' | Approval Pending' : d.flags.indexOf('missed_out') >= 0 ? ' | No punch-out' : '';
+      return '<div class="dayrow" data-d="' + d.date + '"><div><b>' + pp[2] + ' ' + dt.toLocaleString('en-IN', { month: 'short' }) + '</b><small>' + DAYS[dt.getDay()] + '</small></div>' +
+        '<div class="r"><span class="tag ' + d.status + '">' + esc(st) + '</span>' + esc(extra) + '<small>' + (d.punchIn ? esc(d.punchIn) + ' – ' + esc(d.punchOut || 'N/A') : (d.workedMin ? '' : '0:00 Hrs')) + '</small></div><span class="chev">›</span></div>';
+    }).join('') + '</div>';
     page('My Attendance', b);
     on('pm', () => { S.myMonth = prevM; renderMy().catch(e => toast(e.message, true)); });
     on('nm', () => { if (nextM <= now) { S.myMonth = nextM; renderMy().catch(e => toast(e.message, true)); } });
+    $$('.dayrow').forEach(r => r.onclick = () => dayDetail(S.me.id, r.dataset.d, S.me.firmId));
+  }
+
+  // ================= APPROVALS =================
+  async function renderApprovals() {
+    const f = curFirm();
+    if (!f) return go('#/home');
+    const j = await api('listApprovals', { firmId: f.id });
+    const tabs = [];
+    if (j.can.punch) tabs.push(['punches', 'Location', j.punches.length]);
+    if (j.can.missed) tabs.push(['missed', 'Punch-out', j.missed.length]);
+    if (j.can.fines) tabs.push(['fines', 'Fines', j.fines.length]);
+    if (!tabs.length) return go('#/home');
+    if (!tabs.some(t => t[0] === S.apTab)) S.apTab = tabs[0][0];
+    const k = S.apTab;
+    let b = '<div class="tabs">' + tabs.map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === k ? 'on' : '') + '">' + t[1] + (t[2] ? ' (' + t[2] + ')' : '') + '</button>').join('') + '</div>';
+    const nd = s => { const p = s.split('-').map(Number); return p[2] + ' ' + new Date(p[0], p[1] - 1, p[2]).toLocaleString('en-IN', { month: 'short' }); };
+    if (k === 'punches') {
+      b += j.punches.length ? j.punches.map(p => '<div class="card" data-id="' + esc(p.id) + '"><div class="trow"><b>' + esc(p.name) + '</b><span class="muted">' + nd(p.date) + '</span></div>' +
+        '<div>' + esc(p.label) + ' at <b>' + esc(p.time) + '</b></div><div class="muted">⚠ ' + (p.locName ? esc(p.distance) + ' m from ' + esc(p.locName) : 'No location assigned') + ' · GPS ±' + esc(p.acc) + ' m · <a href="https://maps.google.com/?q=' + esc(p.lat) + ',' + esc(p.lng) + '" target="_blank">Open map</a></div>' +
+        '<div class="selfie" data-p="' + esc(p.id) + '">' + (p.hasPhoto ? 'Loading photo…' : '') + '</div>' +
+        '<div class="row2"><button class="btn warn rej">Reject</button><button class="btn ok">Approve</button></div></div>').join('')
+        : '<div class="card muted center">No punches waiting for approval.</div>';
+    } else if (k === 'missed') {
+      b += j.missed.length ? j.missed.map(m => '<div class="card" data-u="' + esc(m.userId) + '" data-d="' + m.date + '"><div class="trow"><b>' + esc(m.name) + '</b><span class="muted">' + nd(m.date) + '</span></div>' +
+        '<div class="muted">Punched in ' + esc(m.punchIn) + ' · no punch-out (now Half Day)</div>' +
+        '<label class="f" style="margin-top:8px"><span>Punch-out time (optional)</span><input type="time" class="ot" value="' + esc(m.shift) + '"></label>' +
+        '<div class="row2"><button class="btn ghost useT">Save with time</button><button class="btn ghost hd">Keep Half Day</button></div><div class="gap"></div><button class="btn mk">Mark Present</button></div>').join('')
+        : '<div class="card muted center">No missed punch-outs.</div>';
+    } else {
+      const acts = [['1', '1.0x salary'], ['1.5', '1.5x salary'], ['2', '2.0x salary'], ['custom', 'Custom multiple'], ['fixed', 'Fixed amount'], ['half', 'Half day amount'], ['full', 'Full day amount'], ['pardon', 'Pardon']];
+      b += j.fines.length ? j.fines.map(x => '<div class="card fine" data-id="' + esc(x.id) + '"><div class="trow"><b>' + esc(x.name) + '</b><span class="muted">' + nd(x.date) + '</span></div>' +
+        '<div><b>' + esc(x.label) + '</b> · actual ' + hrs(x.actualMin) + '</div>' +
+        '<div class="row2" style="margin-top:8px"><label class="f"><span>Fine minutes</span><input type="number" class="fm" min="0" value="' + x.fineMin + '"></label>' +
+        '<label class="f"><span>Action</span><select class="fa">' + acts.map(a => '<option value="' + a[0] + '">' + a[1] + '</option>').join('') + '</select></label></div>' +
+        '<label class="f hidden fmult"><span>Multiple</span><input type="number" class="fmv" step="0.1" min="0" value="1"></label>' +
+        '<label class="f hidden ffix"><span>Amount (₹)</span><input type="number" class="ffv" min="0" value="0"></label>' +
+        '<div class="trow"><span>Total</span><b class="ftot">₹0</b></div>' +
+        '<label class="chk"><input type="checkbox" class="fn"> Send WhatsApp to staff</label>' +
+        '<button class="btn fap">Apply</button></div>').join('')
+        : '<div class="card muted center">No fines waiting.</div>';
+    }
+    page('Approvals', b, { firmSel: true, back: true });
+    $$('.tabs button').forEach(t => t.onclick = () => { S.apTab = t.dataset.t; renderApprovals().catch(e => toast(e.message, true)); });
+    const reload = () => renderApprovals().catch(e => toast(e.message, true));
+    if (k === 'punches') {
+      $$('.selfie[data-p]').forEach(el => {
+        const p = j.punches.find(x => x.id === el.dataset.p);
+        if (p && p.hasPhoto) api('getPhoto', { punchId: p.id }, true).then(r => { el.innerHTML = '<img src="' + r.photo + '">'; }).catch(() => { el.textContent = 'Photo not available'; });
+      });
+      $$('.card[data-id]').forEach(c => {
+        const go2 = approve => async () => { try { await api('reviewPunch', { id: c.dataset.id, approve: approve }); toast(approve ? 'Approved' : 'Rejected'); reload(); } catch (e) { toast(e.message, true); } };
+        $('.ok', c).onclick = go2(true); $('.rej', c).onclick = go2(false);
+      });
+    } else if (k === 'missed') {
+      $$('.card[data-u]').forEach(c => {
+        const send = data => async () => { try { await api('resolveMissed', Object.assign({ userId: c.dataset.u, date: c.dataset.d }, data)); toast('Saved'); reload(); } catch (e) { toast(e.message, true); } };
+        $('.mk', c).onclick = send({ status: 'P' });
+        $('.hd', c).onclick = send({ status: 'HD' });
+        $('.useT', c).onclick = () => { const t = $('.ot', c).value; if (!t) return toast('Enter the punch-out time', true); send({ outTime: t })(); };
+      });
+    } else {
+      $$('.card.fine').forEach(c => {
+        const x = j.fines.find(y => y.id === c.dataset.id);
+        const calc = () => {
+          const a = $('.fa', c).value, m = Number($('.fm', c).value) || 0;
+          $('.fmult', c).classList.toggle('hidden', a !== 'custom');
+          $('.ffix', c).classList.toggle('hidden', a !== 'fixed');
+          let t = 0;
+          if (a === 'fixed') t = Number($('.ffv', c).value) || 0;
+          else if (a === 'half') t = x.daily / 2; else if (a === 'full') t = x.daily; else if (a === 'pardon') t = 0;
+          else t = x.hourly * m / 60 * (a === 'custom' ? Number($('.fmv', c).value) || 0 : Number(a));
+          $('.ftot', c).textContent = '₹' + (Math.round(t * 100) / 100);
+          $('.fap', c).textContent = a === 'pardon' ? 'Pardon' : 'Apply';
+        };
+        $$('input,select', c).forEach(i => i.addEventListener('input', calc));
+        calc();
+        $('.fap', c).onclick = async () => {
+          try {
+            await api('applyFine', { id: x.id, fineAction: $('.fa', c).value, fineMin: $('.fm', c).value, multiple: $('.fmv', c).value, amount: $('.ffv', c).value, notify: $('.fn', c).checked });
+            toast('Saved'); reload();
+          } catch (e) { toast(e.message, true); }
+        };
+      });
+    }
+  }
+
+  // ================= LOCATIONS =================
+  async function renderLocations() {
+    if (!isAdmin()) return go('#/home');
+    const j = await api('listLocations');
+    let b = j.locations.length ? j.locations.map(l => '<div class="li" data-id="' + esc(l.id) + '"><div class="av">📍</div><div class="t"><b>' + esc(l.name) + '</b><small>Radius ' + l.radius + ' m · ' + esc(l.lat) + ', ' + esc(l.lng) + '</small></div>' + (l.active ? '' : '<span class="badge off">Inactive</span>') + '</div>').join('')
+      : '<div class="card muted center">No locations yet. Add the shop, godown, kitchen etc. Then tick them in each staff member\'s form.</div>';
+    b += '<button class="fab" id="add">＋ Add Location</button>';
+    page('Locations', b, { back: true });
+    $$('.li').forEach(li => li.onclick = () => locForm(j.locations.find(l => l.id === li.dataset.id), j.defaultRadius));
+    on('add', () => locForm(null, j.defaultRadius));
+  }
+
+  function locForm(l, defR) {
+    l = l || { id: '', name: '', lat: '', lng: '', radius: defR, active: true };
+    modal('<h3>' + (l.id ? 'Edit location' : 'New location') + '</h3><div class="gap"></div>' +
+      '<label class="f"><span>Name</span><input type="text" id="ln" value="' + esc(l.name) + '" placeholder="e.g. Shop – Station Road"></label>' +
+      '<button class="btn ghost" id="here">📍 Use my current location</button><div class="muted center" id="hereMsg" style="margin:6px 0 10px">Stand at the place and tap the button, or paste coordinates.</div>' +
+      '<div class="row2"><label class="f"><span>Latitude</span><input type="text" inputmode="decimal" id="lla" value="' + esc(l.lat) + '"></label>' +
+      '<label class="f"><span>Longitude</span><input type="text" inputmode="decimal" id="llo" value="' + esc(l.lng) + '"></label></div>' +
+      '<label class="f"><span>Allowed radius (metres)</span><input type="number" id="lr" value="' + esc(l.radius) + '"></label>' +
+      (l.id ? '<label class="chk"><input type="checkbox" id="lac"' + (l.active ? ' checked' : '') + '> Active</label>' : '') +
+      '<div class="gap"></div><button class="btn" id="ls">Save</button><div class="gap"></div><button class="btn ghost" id="lc">Cancel</button>');
+    on('lc', closeModal);
+    on('here', () => {
+      $('#hereMsg').textContent = 'Getting location…';
+      navigator.geolocation.getCurrentPosition(p => {
+        $('#lla').value = p.coords.latitude.toFixed(6); $('#llo').value = p.coords.longitude.toFixed(6);
+        $('#hereMsg').textContent = 'Got it (accuracy ±' + Math.round(p.coords.accuracy) + ' m)';
+      }, () => { $('#hereMsg').textContent = 'Could not get location. Turn on GPS and allow location.'; }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    });
+    $('#lla').addEventListener('input', e => { const m = e.target.value.split(','); if (m.length === 2) { e.target.value = m[0].trim(); $('#llo').value = m[1].trim(); } });
+    on('ls', async () => {
+      try {
+        await api('saveLocation', { location: { id: l.id, name: val('ln'), lat: val('lla'), lng: val('llo'), radius: val('lr'), active: $('#lac') ? $('#lac').checked : true } });
+        closeModal(); toast('Saved'); renderLocations();
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+
+  // ================= SETTINGS =================
+  async function renderSettings() {
+    if (S.me.role !== 'mainadmin') return go('#/home');
+    const s = (await api('getSettings')).settings;
+    const b = '<div class="card">' +
+      '<label class="f"><span>Half day if worked less than (hours)</span><input type="number" step="0.25" id="sh" value="' + esc(s.halfDayHours) + '"></label>' +
+      '<label class="f"><span>Late / early-out grace (minutes)</span><input type="number" id="sg" value="' + esc(s.graceMin) + '"></label>' +
+      '<label class="f"><span>Default location radius (metres)</span><input type="number" id="sr" value="' + esc(s.defaultRadius) + '"></label>' +
+      '<button class="btn" id="ss">Save</button></div>' +
+      '<div class="muted">Rules: no punch = Absent (Week Off on a week-off day) · punch in + out = Present, or Half Day below the hours above · no punch-out = Half Day until a manager decides. Days are closed every night around 12:30 AM. Manual marks by a manager are never changed automatically.</div>';
+    page('Settings', b, { back: true });
+    on('ss', async () => {
+      try { await api('saveSettings', { settings: { halfDayHours: val('sh'), graceMin: val('sg'), defaultRadius: val('sr') } }); toast('Saved'); }
+      catch (e) { toast(e.message, true); }
+    });
   }
 
   // ================= ACCOUNT =================
