@@ -611,6 +611,7 @@
     if (u.id && u.onPayroll) b += '<div class="sec">Face (kiosk)</div><div class="card" id="faceBox"><span class="muted">Checking…</span></div>';
     if (!ro) b += '<button class="btn" id="saveU">' + (u.id ? 'Save changes' : 'Add') + '</button>';
     if (u.id && u.canReset) b += '<div class="gap"></div><button class="btn warn" id="resetP">Reset password to default</button>';
+    if (u.id && u.canEdit && u.role !== 'mainadmin' && u.id !== S.me.id && (isAdmin())) b += '<div class="gap"></div><button class="btn warn" id="delU">🗑 Delete ' + ROLE[u.role].toLowerCase() + '</button>';
     if (!u.id) b += '<div class="muted center" style="margin-top:10px">Default password: ' + (u.role === 'admin' ? '54321' : '12345') + ' (must be changed on first login)</div>';
 
     page(u.id ? u.name : 'Add ' + ROLE[u.role], b, { back: true });
@@ -655,6 +656,10 @@
         (fs.canEnroll ? '<div class="row2" style="margin-top:10px"><a class="btn ghost sm" href="kiosk.html#enroll/' + esc(u.id) + '">' + (fs.enrolled ? 'Re-take face' : 'Enroll face') + '</a>' + (fs.enrolled ? '<button class="btn warn sm" id="rmF">Remove face</button>' : '<span></span>') + '</div>' : '');
       on('rmF', () => confirmBox('Remove face?', u.name + ' will not be recognised by kiosks until enrolled again.', 'Remove', async () => { await api('removeFace', { userId: u.id }); toast('Removed'); renderUser(u.id); }));
     }).catch(() => { const fb = $('#faceBox'); if (fb) fb.innerHTML = '<span class="muted">Not available</span>'; });
+    on('delU', () => confirmBox('Delete ' + u.name + '?', 'They will be logged out and removed from all lists, kiosks and reminders. If they have attendance or salary history, it is kept for old months and slips, but they can no longer log in and their mobile number can be used again. Their pending balance, advance and loan must be 0 first.', 'Delete', async () => {
+      const r = await api('deleteUser', { id: u.id });
+      toast(r.removed === 'deleted' ? 'Deleted' : 'Deleted (history kept)'); history.back();
+    }));
     on('resetP', () => {
       modal('<h3>Reset password?</h3><p>' + esc(u.name) + '\'s password will be set to <b>' + (u.role === 'admin' ? '54321' : '12345') + '</b>. They will be logged out and must set a new password at next login.</p>' +
         '<button class="btn warn" id="yes">Yes, reset</button><div class="gap"></div><button class="btn ghost" id="no">Cancel</button>');
