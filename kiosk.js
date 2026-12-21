@@ -1,22 +1,19 @@
-/* StaffBook – Face Kiosk. Developed by : Nikhil */
+/* StaffBook – Face Kiosk (PagarBook Lens style). Developed by : Nikhil */
 (function () {
   'use strict';
   const CFG = window.SB_CONFIG || {};
   const app = document.getElementById('app');
   const THR = { strict: 0.42, normal: 0.48, relaxed: 0.55 };
+  const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const K = {
     key: ls('sbk_key') || '',
     data: jget('sbk_data'),
     queue: jget('sbk_queue') || [],
     last: jget('sbk_last') || {},
-    admin: null,           // { token, name, profile } – only while admin view is open
-    mode: '',
-    stream: null,
-    pos: null,
-    modelsReady: false
+    admin: null, mode: '', stream: null, pos: null, modelsReady: false, tab: 'staff', sub: 'no', logDate: ''
   };
 
-  // ---------------- small helpers ----------------
+  // ---------------- helpers ----------------
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { return null; } }
   function jget(k) { try { return JSON.parse(ls(k) || 'null'); } catch (_) { return null; } }
   function jset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }
@@ -26,7 +23,12 @@
   function on(id, fn) { const e = document.getElementById(id); if (e) e.onclick = fn; }
   function val(id) { const e = document.getElementById(id); return e ? e.value.trim() : ''; }
   function initials(n) { return String(n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase(); }
-  function t12(ms) { return new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase(); }
+  function t12ms(ms) { return new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase(); }
+  function t12(hm) { if (!hm) return ''; const p = hm.split(':').map(Number); return pad((p[0] % 12) || 12) + ':' + pad(p[1]) + ' ' + (p[0] < 12 ? 'AM' : 'PM'); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function addDays(s, n) { const p = s.split('-').map(Number); return ymd(new Date(p[0], p[1] - 1, p[2] + n)); }
+  function dlabel(s) { const p = s.split('-').map(Number); return p[2] + ' ' + MN[p[1] - 1] + ', ' + String(p[0]).slice(2); }
   function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
   let lc = 0;
   function loading(onn) { lc += onn ? 1 : -1; document.getElementById('loader').classList.toggle('hidden', lc <= 0); }
@@ -36,6 +38,21 @@
   function closeModal() { document.getElementById('modal').classList.add('hidden'); }
   document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
   function device() { const u = navigator.userAgent; const m = u.match(/\(([^)]+)\)/); return ('Kiosk ' + (m ? m[1] : u)).slice(0, 80); }
+  const SV = n => '<svg class="ic" viewBox="0 0 24 24">' + ({
+    back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+    right: '<polyline points="9 18 15 12 9 6"/>', left: '<polyline points="15 18 9 12 15 6"/>',
+    search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    sync: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    logs: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
+  }[n] || '') + '</svg>';
+  function av(name, thumb, cls) { return '<div class="kav ' + (cls || '') + '"' + (thumb ? ' style="background-image:url(' + thumb + ')"' : '') + '>' + (thumb ? '' : SV('user')) + '</div>'; }
 
   async function api(action, data, opts) {
     opts = opts || {};
@@ -53,11 +70,10 @@
   }
   const adminApi = (action, data, opts) => api(action, Object.assign({ token: K.admin ? K.admin.token : '' }, data || {}), opts);
 
-  // ---------------- face models ----------------
-  async function loadModels(msgEl) {
+  // ---------------- face models / camera ----------------
+  async function loadModels() {
     if (K.modelsReady) return;
     if (!window.faceapi) throw new Error('Face library did not load');
-    if (msgEl) msgEl.textContent = 'Initializing system…';
     try { await faceapi.tf.setBackend('webgl'); } catch (_) { }
     await faceapi.tf.ready();
     await faceapi.nets.tinyFaceDetector.loadFromUri('face');
@@ -66,18 +82,14 @@
     K.modelsReady = true;
   }
   const detOpts = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
-
   async function startCamera(video) {
     stopCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Camera not supported on this browser');
     K.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-    video.srcObject = K.stream;
-    video.setAttribute('playsinline', ''); video.muted = true;
-    await video.play();
-    await sleep(300);
+    video.srcObject = K.stream; video.setAttribute('playsinline', ''); video.muted = true;
+    await video.play(); await sleep(300);
   }
   function stopCamera() { if (K.stream) { K.stream.getTracks().forEach(t => t.stop()); K.stream = null; } }
-
   function snap(video, w) {
     const sc = w / video.videoWidth;
     const c = document.createElement('canvas'); c.width = w; c.height = Math.round(video.videoHeight * sc);
@@ -86,21 +98,29 @@
   }
   function snapFace(video, box, size) {
     const c = document.createElement('canvas'); c.width = size; c.height = size;
-    const g = c.getContext('2d');
-    const pad = box.width * 0.35;
-    const sx = Math.max(0, box.x - pad), sy = Math.max(0, box.y - pad * 1.2), sw = Math.min(video.videoWidth - sx, box.width + pad * 2), sh = sw;
-    g.translate(size, 0); g.scale(-1, 1); g.drawImage(video, sx, sy, sw, sh, 0, 0, size, size);
+    const g = c.getContext('2d'); const padd = box.width * 0.35;
+    const sx = Math.max(0, box.x - padd), sy = Math.max(0, box.y - padd * 1.2), sw = Math.min(video.videoWidth - sx, box.width + padd * 2);
+    g.translate(size, 0); g.scale(-1, 1); g.drawImage(video, sx, sy, sw, sw, 0, 0, size, size);
     return c.toDataURL('image/jpeg', 0.7);
   }
-
-  // Eye aspect ratio (for the blink check)
+  // Blue face box drawn over the (mirrored) video, like Lens
+  function drawBox(canvas, video, box) {
+    const r = video.getBoundingClientRect();
+    canvas.width = r.width; canvas.height = r.height;
+    const g = canvas.getContext('2d'); g.clearRect(0, 0, canvas.width, canvas.height);
+    if (!box || !video.videoWidth) return;
+    const sc = Math.max(r.width / video.videoWidth, r.height / video.videoHeight);
+    const ox = (r.width - video.videoWidth * sc) / 2, oy = (r.height - video.videoHeight * sc) / 2;
+    const x = r.width - (ox + (box.x + box.width) * sc), y = oy + box.y * sc;
+    g.strokeStyle = '#2f3dff'; g.lineWidth = 2; g.strokeRect(x, y, box.width * sc, box.height * sc);
+  }
   function ear(pts) {
     const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     const e = p => (d(p[1], p[5]) + d(p[2], p[4])) / (2 * d(p[0], p[3]));
     return (e(pts.slice(36, 42)) + e(pts.slice(42, 48))) / 2;
   }
 
-  // ---------------- GPS & wake lock ----------------
+  // ---------------- GPS, wake lock ----------------
   function startGps() {
     if (!navigator.geolocation || K.gpsWatch) return;
     K.gpsWatch = navigator.geolocation.watchPosition(p => { K.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; }, () => { }, { enableHighAccuracy: true, maximumAge: 300000, timeout: 60000 });
@@ -112,9 +132,7 @@
   // ---------------- data & offline queue ----------------
   async function refreshData(quiet) {
     const j = await api('kioskData', { kioskKey: K.key }, { quiet: quiet });
-    K.data = j; jset('sbk_data', j);
-    buildMatcher();
-    return j;
+    K.data = j; jset('sbk_data', j); buildMatcher(); return j;
   }
   let matcher = [];
   function buildMatcher() {
@@ -165,49 +183,90 @@
     return scanScreen();
   }
 
-  // ================= LOGIN (setup / admin view) =================
-  function loginScreen(purpose) {
-    stopCamera(); K.mode = 'login';
-    document.body.className = '';
-    const st = { step: 'mobile', mobile: ls('sb_mobile') || '', sentTo: '' };
-    const draw = (msg) => {
-      let b = '';
-      if (st.step === 'mobile') b = '<label class="f"><span>Mobile number</span><input type="tel" id="mob" maxlength="10" inputmode="numeric" value="' + esc(st.mobile) + '"></label><button class="btn" id="go">Get OTP on WhatsApp</button><div class="center"><button class="link" id="pw">Login with password</button></div>';
-      if (st.step === 'otp') b = '<div class="muted center" style="margin-bottom:10px">OTP sent to ' + esc(st.sentTo) + '</div><label class="f"><input type="tel" id="otp" class="otp" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn" id="vf">Continue</button><div class="center"><button class="link" id="pw">Login with password</button></div>';
-      if (st.step === 'pwd') b = '<label class="f"><span>Mobile number</span><input type="tel" id="mob" maxlength="10" inputmode="numeric" value="' + esc(st.mobile) + '"></label><label class="f"><span>Password</span><input type="password" id="pwd"></label><button class="btn" id="pl">Login</button><div class="center"><button class="link" id="otpB">Login with OTP</button></div>';
-      app.innerHTML = '<div class="login"><div class="logo"><img src="icon-192.png" alt=""><h2>' + (purpose === 'setup' ? 'Kiosk Setup' : 'Admin View') + '</h2><div class="muted">' +
-        (purpose === 'setup' ? 'Log in as an admin or manager to set up this device' : 'Admin or manager login required') + '</div></div>' + (msg ? '<div class="warnbox">' + esc(msg) + '</div>' : '') + b +
-        (purpose !== 'setup' ? '<div class="center"><button class="link" id="bk">← Back to kiosk</button></div>' : '') + '<div class="credit">Developed by : Nikhil</div></div>';
-      on('bk', () => scanScreen());
+  // ================= LOGIN (Account Login → Verification Code) =================
+  function loginScreen(purpose, startAtOtp) {
+    stopCamera(); K.mode = 'login'; document.body.className = 'kw';
+    const st = { mobile: ls('sbk_admin_mob') || ls('sb_mobile') || '', sentTo: '', timer: 0, iv: null };
+    const back = () => { clearInterval(st.iv); if (purpose === 'setup') { if (st.step === 'otp' || st.step === 'pwd') { st.step = 'mobile'; draw(); } } else scanScreen(); };
+    const draw = msg => {
+      clearInterval(st.iv);
+      let b = '<div class="kl"><button class="kback" id="bk">' + SV('back') + '</button>';
+      if (st.step === 'mobile') {
+        b += '<h2>Account Login</h2><p>Please enter your mobile number to access your StaffBook account</p>' +
+          '<div class="phrow"><span class="cc">🇮🇳 +91</span><label><small>Phone Number</small><input type="tel" id="mob" maxlength="10" inputmode="numeric" value="' + esc(st.mobile) + '"></label></div>' +
+          (msg ? '<div class="kerr">' + esc(msg) + '</div>' : '') + '<div class="kgrow"></div><button class="kbtn" id="go">Continue</button><button class="klink" id="pw">Login with password</button>';
+      } else if (st.step === 'otp') {
+        b += '<h2>Enter Verification Code</h2><p>A 6-digit OTP verification code has been sent on your WhatsApp. Enter to verify your details</p>' +
+          '<div class="kph">+91 ' + esc(st.mobile) + ' <button class="klink sm" id="chg">CHANGE</button></div>' +
+          '<div class="otpb">' + [0, 1, 2, 3, 4, 5].map(i => '<input type="tel" maxlength="1" inputmode="numeric" data-i="' + i + '"' + (i === 0 ? ' autocomplete="one-time-code"' : '') + '>').join('') + '</div>' +
+          '<div class="rs" id="rs"></div>' + (msg ? '<div class="kerr">' + esc(msg) + '</div>' : '') +
+          '<div class="kgrow"></div><button class="kbtn" id="vf" disabled>Continue</button><button class="klink" id="pw">Login with password</button>';
+      } else {
+        b += '<h2>Password Login</h2><p>Use your StaffBook password if the WhatsApp OTP does not arrive</p>' +
+          '<div class="phrow"><span class="cc">🇮🇳 +91</span><label><small>Phone Number</small><input type="tel" id="mob" maxlength="10" inputmode="numeric" value="' + esc(st.mobile) + '"></label></div>' +
+          '<div class="phrow"><label style="margin-left:0"><small>Password</small><input type="password" id="pwd"></label></div>' + (msg ? '<div class="kerr">' + esc(msg) + '</div>' : '') +
+          '<div class="kgrow"></div><button class="kbtn" id="pl">Continue</button><button class="klink" id="otpB">Login with OTP</button>';
+      }
+      app.innerHTML = b + '</div>';
+      on('bk', back);
+      if ($('#mob')) { const m = $('#mob'), g = $('#go') || $('#pl'); const chk = () => { if ($('#go')) g.disabled = !/^[6-9]\d{9}$/.test(m.value); }; m.oninput = chk; chk(); }
       on('pw', () => { st.step = 'pwd'; draw(); });
       on('otpB', () => { st.step = 'mobile'; draw(); });
-      on('go', async () => { st.mobile = val('mob'); try { const j = await api('sendOtp', { mobile: st.mobile }); st.sentTo = j.sentTo; st.step = 'otp'; draw(j.helperOnline === false ? 'WhatsApp service looks offline. Use password if the OTP does not arrive.' : ''); } catch (e) { draw(e.message); } });
-      on('vf', async () => { try { done(await api('verifyOtp', { mobile: st.mobile, otp: val('otp'), device: device() })); } catch (e) { draw(e.message); } });
+      on('chg', () => { st.step = 'mobile'; draw(); });
+      on('go', () => { st.mobile = val('mob'); sendOtp(); });
       on('pl', async () => { st.mobile = val('mob'); try { done(await api('loginPassword', { mobile: st.mobile, password: $('#pwd').value, device: device() })); } catch (e) { draw(e.message); } });
+      if (st.step === 'otp') {
+        const boxes = $$('.otpb input');
+        const code = () => boxes.map(x => x.value).join('');
+        boxes.forEach((x, i) => {
+          x.oninput = () => {
+            const v = x.value.replace(/\D/g, '');
+            if (v.length > 1) { v.split('').slice(0, 6).forEach((c, k) => { if (boxes[k]) boxes[k].value = c; }); }
+            else x.value = v;
+            if (x.value && boxes[i + 1]) boxes[i + 1].focus();
+            $('#vf').disabled = code().length < 6;
+            if (code().length === 6) $('#vf').click();
+          };
+          x.onkeydown = e => { if (e.key === 'Backspace' && !x.value && boxes[i - 1]) boxes[i - 1].focus(); };
+        });
+        boxes[0].focus();
+        const tick = () => { const r = $('#rs'); if (!r) return clearInterval(st.iv); if (st.timer > 0) { r.innerHTML = 'Resend OTP in ' + st.timer + ' secs...'; st.timer--; } else { r.innerHTML = '<button class="klink sm" id="rsb">Resend OTP</button>'; on('rsb', sendOtp); clearInterval(st.iv); } };
+        tick(); st.iv = setInterval(tick, 1000);
+        on('vf', async () => { try { done(await api('verifyOtp', { mobile: st.mobile, otp: code(), device: device() })); } catch (e) { draw(e.message); } });
+      }
     };
+    async function sendOtp() {
+      try { const j = await api('sendOtp', { mobile: st.mobile }); st.sentTo = j.sentTo; st.step = 'otp'; st.timer = 45; draw(j.helperOnline === false ? 'WhatsApp service looks offline. Use password if the OTP does not arrive.' : ''); }
+      catch (e) { if (st.step === 'otp') { st.step = 'mobile'; } draw(e.message); }
+    }
     const done = async j => {
-      if (j.profile.mustChange) return draw('Please open the main StaffBook app once and set your own password first.');
+      clearInterval(st.iv);
+      if (j.profile.mustChange) { st.step = 'mobile'; return draw('Please open the main StaffBook app once and set your own password first.'); }
+      ls('sbk_admin_mob', st.mobile);
       K.admin = { token: j.token, name: j.profile.name, profile: j.profile };
       if (purpose === 'setup') return selectFirms();
       try { await adminApi('kioskAdmin', { kioskKey: K.key }); adminView(); }
-      catch (e) { K.admin = null; draw(e.message); }
+      catch (e) { K.admin = null; st.step = 'mobile'; draw(e.message); }
     };
-    draw();
+    st.step = 'mobile';
+    if (startAtOtp && /^[6-9]\d{9}$/.test(st.mobile)) { draw(); sendOtp(); } else draw();
   }
 
   function kioskFirms() { const p = K.admin.profile; return p.firms.filter(f => f.active && (p.role === 'admin' || p.role === 'mainadmin' || p.perms.indexOf('kiosk') >= 0)); }
 
   function selectFirms() {
+    document.body.className = 'kw';
     const firms = kioskFirms();
-    if (!firms.length) { K.admin = null; return loginScreen('setup'); }
-    app.innerHTML = '<div class="top"><h1>Select Business</h1></div><div class="wrap">' +
-      '<div class="card">' + firms.map(f => '<label class="chk"><input type="checkbox" class="fm" value="' + esc(f.id) + '"> ' + esc(f.name) + '</label>').join('') + '</div>' +
-      '<label class="f"><span>Kiosk name</span><input type="text" id="kn" placeholder="e.g. Godown gate"></label>' +
-      '<div class="muted" style="margin-bottom:12px">This kiosk will recognise only the staff of the businesses you tick.</div>' +
-      '<button class="btn" id="pr">Proceed</button></div>';
+    if (!firms.length) { K.admin = null; toast('You do not have kiosk access for any business', true); return loginScreen('setup'); }
+    app.innerHTML = '<div class="kl"><button class="kback" id="bk">' + SV('back') + '</button><div class="ksearch">' + SV('search') + '<input type="text" id="q" placeholder="Search"></div>' +
+      firms.map(f => '<label class="frow" data-n="' + esc(f.name.toLowerCase()) + '"><input type="checkbox" class="fm" value="' + esc(f.id) + '"><span class="rd"></span><span class="fn">' + esc(f.name) + '</span><span class="fi">' + esc(initials(f.name)) + '</span></label>').join('') +
+      '<label class="kfl"><small>Kiosk name (shown on the kiosk and in logs)</small><input type="text" id="kn" placeholder="e.g. Godown"></label>' +
+      '<div class="kgrow"></div><button class="kbtn" id="pr" disabled>Proceed</button></div>';
+    on('bk', () => { K.admin = null; loginScreen('setup'); });
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.frow').forEach(r => r.classList.toggle('hidden', r.dataset.n.indexOf(q) < 0)); };
+    $$('.fm').forEach(x => x.onchange = () => { $('#pr').disabled = !$$('.fm:checked').length; });
     on('pr', async () => {
       const fs = $$('.fm:checked').map(x => x.value);
-      if (!fs.length) return toast('Select at least one business', true);
       try {
         const j = await adminApi('registerKiosk', { firms: fs, name: val('kn') || 'Kiosk' });
         K.key = j.kioskKey; ls('sbk_key', K.key);
@@ -216,58 +275,103 @@
     });
   }
 
-  function fetching() { app.innerHTML = '<div class="loadingK" style="background:#fff;color:#1b2a35"><div class="spin"></div><b>Fetching your data…</b><div class="muted">Please wait while we download your staff\'s face data.</div></div>'; }
+  function fetching() { document.body.className = 'kw'; app.innerHTML = '<div class="kfetch"><div class="spin"></div><h3>Fetching Your Data...</h3><p>Please wait while we download your staff\'s face data. This may take a few moments.</p></div>'; }
 
-  // ================= ADMIN VIEW =================
-  async function adminView(tab) {
-    stopCamera(); K.mode = 'admin'; document.body.className = '';
-    if (!K.admin) return loginScreen('admin');
-    K.tab = tab || K.tab || 'no';
+  // ================= ADMIN VIEW (Staff / 📷 / Logs) =================
+  async function adminView() {
+    stopCamera(); K.mode = 'admin'; document.body.className = 'kw'; closeModal();
+    if (!K.admin) return loginScreen('admin', true);
     if (!K.data) { fetching(); try { await refreshData(true); } catch (e) { toast(e.message, true); } }
-    const d = K.data || { staff: [], kiosk: { name: 'Kiosk' } };
-    const list = d.staff.filter(s => K.tab === 'no' ? !s.enrolled : s.enrolled);
-    app.innerHTML = '<div class="top"><h1>' + esc(d.kiosk.name) + '</h1><button class="back" id="rf" title="Refresh">⟳</button><button class="back" id="stg" title="Settings">⚙</button></div><div class="wrap">' +
-      '<div class="muted" style="margin:-4px 0 10px">' + esc((d.kiosk.firms || []).map(f => f.name).join(', ')) + (K.queue.length ? ' · <b>' + K.queue.length + ' scan(s) waiting to upload</b>' : '') + '</div>' +
-      '<div class="tabs"><button data-t="no" class="' + (K.tab === 'no' ? 'on' : '') + '">Not Enrolled (' + d.staff.filter(s => !s.enrolled).length + ')</button><button data-t="yes" class="' + (K.tab === 'yes' ? 'on' : '') + '">Enrolled (' + d.staff.filter(s => s.enrolled).length + ')</button></div>' +
-      '<input type="text" class="search" id="q" placeholder="Search by staff name">' +
-      list.map(s => '<div class="li" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="avs" style="' + (s.thumb ? 'background-image:url(' + s.thumb + ')' : '') + '">' + (s.thumb ? '' : esc(initials(s.name))) + '</div><div class="t"><b>' + esc(s.name) + '</b><small>' + esc(s.firm) + '</small></div>' +
-        '<span class="st-tag ' + (s.enrolled ? 'yes">Enrolled' : 'no">Not configured') + '</span><span class="chev">›</span></div>').join('') +
-      (list.length ? '' : '<div class="card muted center">' + (K.tab === 'no' ? 'Everyone is enrolled 🎉' : 'Nobody enrolled yet.') + '</div>') +
-      '<div style="height:90px"></div></div><button class="camfab" id="cam" title="Start kiosk">📷</button>';
-    $$('.tabs button').forEach(b => b.onclick = () => adminView(b.dataset.t));
-    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.li').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
-    $$('.li').forEach(li => li.onclick = () => staffSheet(d.staff.find(s => s.id === li.dataset.id)));
-    on('rf', async () => { try { await refreshData(); adminView(); toast('Updated'); } catch (e) { toast(e.message, true); } });
+    const d = K.data || { staff: [], kiosk: { name: 'Kiosk', firms: [] } };
+    const title = (d.kiosk.firms || []).map(f => f.name).join(', ') || d.kiosk.name;
+    let body = '';
+    if (K.tab === 'staff') {
+      const list = d.staff.filter(s => K.sub === 'no' ? !s.enrolled : s.enrolled);
+      body = '<div class="ktabs"><button data-s="no" class="' + (K.sub === 'no' ? 'on' : '') + '">Not Enrolled</button><button data-s="yes" class="' + (K.sub === 'yes' ? 'on' : '') + '">Enrolled</button></div>' +
+        '<div class="kwrap"><div class="ksearch">' + SV('search') + '<input type="text" id="q" placeholder="Search by Staff Name"></div>' +
+        (K.queue.length ? '<div class="kinfo">' + K.queue.length + ' scan(s) waiting to upload</div>' : '') +
+        list.map(s => '<div class="kli" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '">' + (K.sub === 'no' ? '<span class="nc">Not Configured</span>' : '') + '<div class="kr">' + av(s.name, s.thumb) + '<b>' + esc(s.name) + '</b>' + SV('right') + '</div></div>').join('') +
+        (list.length ? '' : '<div class="kempty">' + SV('inbox') + '<p>' + (K.sub === 'no' ? 'Everyone is enrolled' : 'Nobody enrolled yet') + '</p></div>') + '<div style="height:100px"></div></div>';
+    } else {
+      if (!K.logDate) K.logDate = ymd(new Date());
+      body = '<div class="kwrap"><div class="ksearch">' + SV('search') + '<input type="text" id="q" placeholder="Search by Staff Name"></div>' +
+        '<div class="kdate"><button id="dp">' + SV('left') + '</button><label>' + dlabel(K.logDate) + ' ' + SV('cal') + '<input type="date" id="dd" max="' + ymd(new Date()) + '" value="' + K.logDate + '"></label><button id="dn"' + (K.logDate >= ymd(new Date()) ? ' disabled' : '') + '>' + SV('right') + '</button></div>' +
+        '<div id="logs"><div class="kfetch sm"><div class="spin"></div></div></div><div style="height:100px"></div></div>';
+    }
+    app.innerHTML = '<div class="khead"><h1>' + esc(title) + '</h1>' + (K.tab === 'staff' ? '<button id="rf">' + SV('sync') + '</button>' : '') + '<button id="stg">' + SV('gear') + '</button></div>' + body +
+      '<nav class="knav"><button data-t="staff" class="' + (K.tab === 'staff' ? 'on' : '') + '">' + SV('users') + 'Staff</button><button class="kfab" id="cam">' + SV('camera') + '</button><button data-t="logs" class="' + (K.tab === 'logs' ? 'on' : '') + '">' + SV('logs') + 'Logs</button></nav>';
+    $$('.knav [data-t]').forEach(b => b.onclick = () => { K.tab = b.dataset.t; adminView(); });
+    $$('.ktabs button').forEach(b => b.onclick = () => { K.sub = b.dataset.s; adminView(); });
+    on('rf', async () => { fetching(); try { await refreshData(true); toast('Updated'); } catch (e) { toast(e.message, true); } adminView(); });
     on('stg', settingsSheet);
     on('cam', () => { const a = K.admin; K.admin = null; if (a) api('logout', { token: a.token }, { quiet: true }).catch(() => { }); scanScreen(); });
+    if (K.tab === 'staff') {
+      $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.kli').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
+      $$('.kli').forEach(li => li.onclick = () => { const s = d.staff.find(x => x.id === li.dataset.id); if (s.enrolled) staffSheet(s); else enrollScreen(s, () => adminView()); });
+    } else loadLogs();
+  }
+
+  async function loadLogs() {
+    on('dp', () => { K.logDate = addDays(K.logDate, -1); adminView(); });
+    on('dn', () => { K.logDate = addDays(K.logDate, 1); adminView(); });
+    $('#dd').onchange = e => { if (e.target.value) { K.logDate = e.target.value; adminView(); } };
+    let j;
+    try { j = await adminApi('kioskLogs', { kioskKey: K.key, date: K.logDate }, { quiet: true }); }
+    catch (e) { $('#logs').innerHTML = '<div class="kerr">' + esc(e.message) + '</div>'; return; }
+    const box = $('#logs'); if (!box) return;
+    const fmt = (t) => { const p = K.logDate.split('-').map(Number); return 'on ' + p[2] + ' ' + MN[p[1] - 1] + ', ' + t12(t); };
+    box.innerHTML = j.list.length ? j.list.map(x => '<div class="kli log" data-id="' + esc(x.id) + '" data-n="' + esc(x.name.toLowerCase()) + '"><div class="kr">' + av(x.name, x.thumb) + '<div class="lt"><b>' + esc(x.name) + '</b><span>' + esc(x.text) + '</span><small>By ' + esc(x.by) + ' ' + fmt(x.time) + '</small></div>' + SV('right') + '</div></div>').join('')
+      : '<div class="kempty">' + SV('inbox') + '<p>No logs are present for this date</p></div>';
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.kli').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
+    $$('.kli.log').forEach(li => li.onclick = () => {
+      const x = j.list.find(y => y.id === li.dataset.id);
+      modal('<div class="sht"><b>' + esc(x.name) + '</b><button id="cx">' + SV('x') + '</button></div><div class="kr" style="padding:10px 0">' + '<div class="kav ph" id="lp"' + (x.thumb ? ' style="background-image:url(' + x.thumb + ')"' : '') + '>' + (x.thumb ? '' : SV('user')) + '</div><div class="lt"><span>' + esc(x.text) + '</span><small>By ' + esc(x.by) + ' ' + fmt(x.time) + '</small></div></div>');
+      on('cx', closeModal);
+      if (x.hasPhoto) adminApi('getPhoto', { punchId: x.id }, { quiet: true }).then(r => {
+        const lp = $('#lp'); if (!lp) return;
+        lp.style.backgroundImage = 'url(' + r.photo + ')'; lp.innerHTML = '';
+        lp.onclick = () => { const v = document.createElement('div'); v.className = 'kphoto'; v.innerHTML = '<div class="kpb"><button>' + SV('x') + '</button><img src="' + r.photo + '"></div>'; v.onclick = () => v.remove(); document.body.appendChild(v); };
+      }).catch(() => { });
+    });
   }
 
   function staffSheet(s) {
-    modal('<div class="center"><div class="avs" style="width:90px;height:90px;margin:0 auto 8px;' + (s.thumb ? 'background-image:url(' + s.thumb + ')' : '') + '">' + (s.thumb ? '' : esc(initials(s.name))) + '</div><h3>' + esc(s.name) + '</h3><div class="muted">' + esc(s.firm) + (s.enrolled ? ' · enrolled ' + esc(s.at) : '') + '</div></div><div class="gap"></div>' +
-      '<button class="btn" id="en">' + (s.enrolled ? 'Re-take face' : 'Add face') + '</button>' +
-      (s.enrolled ? '<div class="gap"></div><button class="btn warn" id="rm">Remove face</button>' : '') + '<div class="gap"></div><button class="btn ghost" id="cl">Close</button>');
-    on('cl', closeModal);
+    modal('<div class="sht"><span></span><button id="cx">' + SV('x') + '</button></div><div class="center"><div class="kav big"' + (s.thumb ? ' style="background-image:url(' + s.thumb + ')"' : '') + '>' + (s.thumb ? '' : SV('user')) + '</div>' +
+      '<h3 style="margin:14px 0 2px">' + esc(s.name) + '</h3><div class="muted">' + esc((s.payType ? s.payType.charAt(0).toUpperCase() + s.payType.slice(1) : 'Monthly') + ' Staff') + '</div>' +
+      '<div class="sbt"><button class="kout" id="rm">DELETE PHOTO</button><button class="kfill" id="en">RETAKE PHOTO</button></div></div>');
+    on('cx', closeModal);
     on('en', () => { closeModal(); enrollScreen(s, () => adminView()); });
-    on('rm', async () => { try { await adminApi('removeFace', { userId: s.id }); closeModal(); await refreshData(true); adminView(); toast('Face removed'); } catch (e) { toast(e.message, true); } });
+    on('rm', async () => { try { await adminApi('removeFace', { userId: s.id }); closeModal(); fetching(); await refreshData(true); adminView(); toast('Photo deleted'); } catch (e) { toast(e.message, true); adminView(); } });
   }
 
   function settingsSheet() {
-    const st = (K.data && K.data.kiosk.settings) || {};
-    modal('<h3>Settings</h3><div class="gap"></div>' +
-      '<label class="f"><span>Device name</span><input type="text" id="sn" value="' + esc(K.data ? K.data.kiosk.name : '') + '"></label>' +
-      '<label class="f"><span>Face match</span><select id="ss"><option value="strict">Strict (fewer wrong matches)</option><option value="normal">Normal</option><option value="relaxed">Relaxed (easier in poor light)</option></select></label>' +
-      '<label class="f"><span>Blink check (stops photos being used)</span><select id="sb"><option value="off">Off</option><option value="on">On – staff must blink</option></select></label>' +
-      '<label class="f"><span>Accidental attendance check – ignore a repeat scan within (minutes)</span><input type="number" id="sg" min="0" max="60" value="' + esc(st.gapMin || 2) + '"></label>' +
-      '<button class="btn" id="sv">Save</button><div class="gap"></div><button class="btn warn" id="lo">Log out this kiosk</button><div class="gap"></div><button class="btn ghost" id="cl">Close</button>');
-    $('#ss').value = st.strict || 'normal'; $('#sb').value = st.blink || 'off';
-    on('cl', closeModal);
-    on('sv', async () => {
-      try { await adminApi('saveKioskSettings', { kioskKey: K.key, settings: { name: val('sn'), strict: $('#ss').value, blink: $('#sb').value, gapMin: val('sg') } }); await refreshData(true); closeModal(); adminView(); toast('Saved'); }
-      catch (e) { toast(e.message, true); }
+    const d = K.data || { kiosk: { settings: {} } };
+    const st = d.kiosk.settings || {};
+    const SL = { strict: 'Strict', normal: 'Normal', relaxed: 'Relaxed' };
+    const GL = g => Number(g) ? g + ' min' : 'Off';
+    modal('<div class="sht"><b style="font-size:18px">Settings</b><button id="cx">' + SV('x') + '</button></div>' +
+      '<div class="srows"><button id="s1"><span>Device Name</span><em>' + esc(d.kiosk.name) + '</em>' + SV('right') + '</button>' +
+      '<button id="s2"><span>Face Detection Check</span><em>' + SL[st.strict || 'normal'] + '</em>' + SV('right') + '</button>' +
+      '<button id="s3"><span>Accidental Attendance Check</span><em>' + GL(st.gapMin) + '</em>' + SV('right') + '</button>' +
+      '<button id="s4"><span>Blink Check</span><em>' + (st.blink === 'on' ? 'On' : 'Off') + '</em>' + SV('right') + '</button>' +
+      '<button id="s5" class="red"><span>Log Out</span>' + SV('right') + '</button></div>');
+    on('cx', closeModal);
+    const save = async patch => { try { await adminApi('saveKioskSettings', { kioskKey: K.key, settings: patch }); await refreshData(true); toast('Saved'); settingsSheet(); } catch (e) { toast(e.message, true); } };
+    const pick = (title, opts, cur, fn) => {
+      modal('<div class="sht"><b style="font-size:18px">' + esc(title) + '</b><button id="cx">' + SV('x') + '</button></div><div class="srows">' + opts.map(o => '<button data-v="' + esc(o[0]) + '"><span>' + esc(o[1]) + '</span>' + (String(o[0]) === String(cur) ? '<em style="color:var(--blue)">✓</em>' : '') + '</button>').join('') + '</div>');
+      on('cx', settingsSheet);
+      $$('#modalBody [data-v]').forEach(b => b.onclick = () => fn(b.dataset.v));
+    };
+    on('s1', () => {
+      modal('<div class="sht"><b style="font-size:18px">Device Name</b><button id="cx">' + SV('x') + '</button></div><input type="text" id="dn2" value="' + esc(d.kiosk.name) + '" class="kinput"><div class="gap"></div><button class="kbtn" id="sv">Save</button>');
+      on('cx', settingsSheet); on('sv', () => save({ name: val('dn2') }));
     });
-    on('lo', () => {
-      modal('<h3>Log out this kiosk?</h3><p class="muted">This device will stop taking attendance and the kiosk will be removed.' + (K.queue.length ? ' <b>' + K.queue.length + ' scan(s) are still waiting to upload and will be lost.</b>' : '') + '</p><button class="btn warn" id="y">Log out</button><div class="gap"></div><button class="btn ghost" id="n">Cancel</button>');
-      on('n', closeModal);
+    on('s2', () => pick('Face Detection Check', [['strict', 'Strict – fewer wrong matches'], ['normal', 'Normal'], ['relaxed', 'Relaxed – easier in poor light']], st.strict || 'normal', v => save({ strict: v })));
+    on('s3', () => pick('Accidental Attendance Check', [['0', 'Off'], ['2', '2 minutes'], ['5', '5 minutes'], ['10', '10 minutes'], ['30', '30 minutes']], st.gapMin || '2', v => save({ gapMin: v })));
+    on('s4', () => pick('Blink Check', [['off', 'Off'], ['on', 'On – staff must blink (stops photos being used)']], st.blink || 'off', v => save({ blink: v })));
+    on('s5', () => {
+      modal('<h3>Log out this kiosk?</h3><p class="muted">This device will stop taking attendance and the kiosk will be removed.' + (K.queue.length ? ' <b>' + K.queue.length + ' scan(s) are still waiting to upload and will be lost.</b>' : '') + '</p><button class="kbtn red" id="y">Log Out</button><div class="gap"></div><button class="kbtn ghost" id="n">Cancel</button>');
+      on('n', settingsSheet);
       on('y', async () => {
         try { if (K.data) await adminApi('deleteKiosk', { id: K.data.kiosk.id }); } catch (_) { }
         ['sbk_key', 'sbk_data', 'sbk_queue', 'sbk_last'].forEach(k => ls(k, null));
@@ -276,59 +380,55 @@
     });
   }
 
-  // ================= ENROLL =================
+  // ================= ENROLL (Configure Staff) =================
   async function enrollScreen(s, back) {
-    K.mode = 'enroll'; document.body.className = 'k';
-    app.innerHTML = '<div class="kbar"><button id="bk">←</button><h1>Configure Staff</h1></div><div class="stage"><video id="v" autoplay muted playsinline></video><div class="frame" id="fr"><i></i><i></i><i></i><i></i></div><div class="count hidden" id="cnt"></div>' +
-      '<div class="enrollsheet" id="es"><h3>' + esc(s.name) + '</h3><div class="muted" id="em">Starting camera…</div><div class="row2"><button class="btn ghost" id="gb">GO BACK</button><button class="btn" id="tp" disabled>TAKE PHOTO</button></div></div></div>';
-    const v = $('#v');
+    K.mode = 'enroll'; document.body.className = 'k'; closeModal();
+    app.innerHTML = '<div class="kbar"><button id="bk">' + SV('back') + '</button><h1>Configure Staff</h1></div><div class="kstage"><div class="vbox"><video id="v" autoplay muted playsinline></video><canvas id="fb"></canvas><div class="frame" id="fr"><i></i><i></i><i></i><i></i></div><div class="count hidden" id="cnt"></div></div>' +
+      '<div class="kmsg" id="km"></div><div class="enrollsheet" id="es"><h3>' + esc(s.name) + '</h3><div class="muted" id="em">Starting camera…</div><div class="row2"><button class="kbtn ghost" id="gb">GO BACK</button><button class="kbtn" id="tp" disabled>TAKE PHOTO</button></div></div></div>';
+    const v = $('#v'), fb = $('#fb'), km = $('#km');
     let alive = true;
     const leave = () => { alive = false; stopCamera(); back(); };
     on('bk', leave); on('gb', leave);
-    try { await loadModels($('#em')); await startCamera(v); } catch (e) { $('#em').textContent = e.message; return; }
-    $('#em').textContent = 'Stand in front of the camera in good light, then tap Take Photo.';
+    try { $('#em').textContent = 'Initializing system…'; await loadModels(); await startCamera(v); } catch (e) { $('#em').textContent = e.message; return; }
+    $('#em').textContent = 'Please stand in front of the camera in good light, then tap Take Photo.';
     $('#tp').disabled = false;
-    // live face box feedback
     (async function watch() {
-      while (alive && K.mode === 'enroll' && !K.capturing) {
-        try { const r = await faceapi.detectSingleFace(v, detOpts()); $('#fr').className = 'frame' + (r ? ' ok' : ''); } catch (_) { }
-        await sleep(250);
+      while (alive && K.mode === 'enroll') {
+        if (!K.capturing) { try { const r = await faceapi.detectSingleFace(v, detOpts()); drawBox(fb, v, r ? r.box : null); $('#fr').className = 'frame' + (r ? ' ok' : ''); } catch (_) { } }
+        await sleep(200);
       }
     })();
     on('tp', async () => {
       K.capturing = true; $('#es').classList.add('hidden');
       const cnt = $('#cnt'); cnt.classList.remove('hidden');
+      km.textContent = 'Please stand in front of camera';
       for (let i = 3; i >= 1; i--) { cnt.textContent = i; await sleep(700); }
       cnt.classList.add('hidden');
       const msgs = ['Perfect, hold still', 'Turn your head slightly left', 'Now slightly right', 'Look straight again'];
-      const ds = []; let thumb = '';
-      const hint = document.createElement('div'); hint.className = 'kmsg'; $('.stage').appendChild(hint);
-      let tries = 0;
+      const ds = []; let thumb = ''; let tries = 0;
       while (ds.length < 4 && tries < 40 && alive) {
-        hint.textContent = msgs[ds.length];
-        tries++;
+        km.textContent = msgs[ds.length]; tries++;
         const r = await faceapi.detectSingleFace(v, detOpts()).withFaceLandmarks(true).withFaceDescriptor();
+        drawBox(fb, v, r ? r.detection.box : null);
         if (r && r.detection.score > 0.6 && r.detection.box.width > v.videoWidth * 0.2) {
           ds.push(Array.from(r.descriptor));
           if (!thumb) thumb = snapFace(v, r.detection.box, 160);
-          $('#fr').className = 'frame ok';
-          await sleep(900);
+          $('#fr').className = 'frame ok'; await sleep(900);
         } else { $('#fr').className = 'frame bad'; await sleep(300); }
       }
       K.capturing = false;
-      if (ds.length < 3) { hint.textContent = 'Face not clear. Please try again in better light.'; await sleep(1800); hint.remove(); $('#es').classList.remove('hidden'); return; }
-      hint.textContent = 'Adding face…';
+      if (ds.length < 3) { km.textContent = 'Face not clear. Please try again in better light.'; await sleep(1800); km.textContent = ''; $('#es').classList.remove('hidden'); return; }
+      km.textContent = 'Adding Face...';
       try {
         await adminApi('enrollFace', { userId: s.id, descriptors: ds, thumb: thumb });
         stopCamera();
         if (K.key) await refreshData(true);
         toast('Face added for ' + s.name);
-        alive = false; back();
-      } catch (e) { hint.textContent = e.message; await sleep(2000); hint.remove(); $('#es').classList.remove('hidden'); }
+        alive = false; K.sub = 'yes'; back();
+      } catch (e) { km.textContent = e.message; await sleep(2000); km.textContent = ''; $('#es').classList.remove('hidden'); }
     });
   }
 
-  // Opened from the main app (staff form → Enroll face), using the main app login
   async function directEnroll(userId) {
     const tok = ls('sb_token');
     if (!tok) { app.innerHTML = '<div class="login"><div class="err">Please log in to the StaffBook app first.</div><a class="btn" href="./">Open StaffBook</a></div>'; return; }
@@ -344,34 +444,35 @@
   async function scanScreen() {
     K.mode = 'scan'; document.body.className = 'k'; closeModal();
     const d = K.data;
-    app.innerHTML = '<div class="kbar"><h1>' + esc(d ? d.kiosk.name : 'Kiosk') + '</h1><button id="adm">OPEN ADMIN VIEW</button></div>' +
-      '<div class="stage" id="stage"><video id="v" autoplay muted playsinline></video><div class="frame" id="fr"><i></i><i></i><i></i><i></i></div><div class="kfoot hidden" id="kfoot"></div><div class="kmsg" id="km">Initializing system…</div></div>';
-    on('adm', () => { stopCamera(); loginScreen('admin'); });
+    const title = d ? ((d.kiosk.firms || []).map(f => f.name).join(', ') || d.kiosk.name) : 'Kiosk';
+    app.innerHTML = '<div class="kbar"><h1>' + esc(title) + '</h1><button id="adm">OPEN ADMIN VIEW</button></div>' +
+      '<div class="kstage" id="stage"><div class="vbox"><video id="v" autoplay muted playsinline></video><canvas id="fb"></canvas><div class="frame" id="fr"><i></i><i></i><i></i><i></i></div><div class="kfoot hidden" id="kfoot"></div></div><div class="kmsg" id="km">Initializing system…</div></div>';
+    on('adm', () => { stopCamera(); K.mode = ''; loginScreen('admin', true); });
     $('#stage').addEventListener('click', () => { if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => { }); });
     updateFoot(); startGps(); keepAwake();
-    const v = $('#v'), km = $('#km'), fr = $('#fr');
+    const v = $('#v'), km = $('#km'), fr = $('#fr'), fb = $('#fb');
     try {
-      await loadModels(km);
+      await loadModels();
       if (navigator.onLine) { try { await refreshData(true); } catch (e) { if (e.code === 'KIOSK') { km.textContent = e.message; return; } } }
       if (!K.data) { km.textContent = 'No staff data yet. Connect to the internet once.'; return; }
       buildMatcher();
       await startCamera(v);
     } catch (e) { km.innerHTML = esc(e.message) + '<small>Allow camera access for this app and reopen it.</small>'; return; }
     syncQueue();
-    if (!matcher.length) { km.innerHTML = 'No faces enrolled yet<small>Open Admin View to add staff faces</small>'; }
     const S = K.data.kiosk.settings || {};
     const thr = THR[S.strict] || THR.normal;
     let lastId = '', streak = 0, unknownSince = 0;
-    const idle = () => { fr.className = 'frame'; km.innerHTML = 'Look at the camera to mark attendance<small>' + esc(K.data.kiosk.name) + '</small>'; };
-    if (matcher.length) idle();
+    const idle = () => { fr.className = 'frame'; km.innerHTML = matcher.length ? '' : 'No faces enrolled yet<small>Open Admin View to add staff faces</small>'; };
+    idle();
     let lastRefresh = Date.now();
     while (K.mode === 'scan') {
-      await sleep(180);
+      await sleep(150);
       if (K.mode !== 'scan' || !K.stream || v.readyState < 2) continue;
       if (Date.now() - lastRefresh > 30 * 60000 && navigator.onLine) { lastRefresh = Date.now(); refreshData(true).then(buildMatcher).catch(() => { }); }
       let r = null;
       try { r = await faceapi.detectSingleFace(v, detOpts()).withFaceLandmarks(true).withFaceDescriptor(); } catch (_) { continue; }
-      if (!r) { streak = 0; lastId = ''; unknownSince = 0; if (matcher.length) idle(); continue; }
+      drawBox(fb, v, r ? r.detection.box : null);
+      if (!r) { streak = 0; lastId = ''; unknownSince = 0; idle(); continue; }
       if (r.detection.box.width < v.videoWidth * 0.18) { fr.className = 'frame'; km.innerHTML = 'Please come closer'; continue; }
       if (!matcher.length) continue;
       const m = bestMatch(r.descriptor);
@@ -379,27 +480,28 @@
       if (!good) {
         streak = 0; lastId = '';
         if (!unknownSince) unknownSince = Date.now();
-        if (Date.now() - unknownSince > 2500) { fr.className = 'frame bad'; km.innerHTML = 'Face not recognised<small>Stand still in good light, or ask the admin to enroll you</small>'; }
+        if (Date.now() - unknownSince > 2500) { fr.className = 'frame bad'; km.innerHTML = '<span class="bad">Face not recognised</span><small>Stand still in good light, or ask the admin to enroll you</small>'; }
         continue;
       }
       unknownSince = 0;
       if (m.best.s.id === lastId) streak++; else { lastId = m.best.s.id; streak = 1; }
       fr.className = 'frame ok';
-      km.innerHTML = 'Hold still…';
+      km.innerHTML = '<span class="ok">Perfect, hold still</span>';
       if (streak < 2) continue;
       streak = 0; lastId = '';
       const s = m.best.s;
       if (S.blink === 'on') {
         const okBlink = await blinkCheck(v, km, s);
-        if (!okBlink) { fr.className = 'frame bad'; km.innerHTML = 'Blink not detected<small>Please try again</small>'; await sleep(1500); idle(); continue; }
+        if (!okBlink) { fr.className = 'frame bad'; km.innerHTML = '<span class="bad">Blink not detected</span><small>Please try again</small>'; await sleep(1500); idle(); continue; }
       }
+      drawBox(fb, v, null);
       await markAttendance(s, v);
-      if (matcher.length) idle();
+      idle();
     }
   }
 
   async function blinkCheck(v, km, s) {
-    km.innerHTML = esc(s.name) + ' – please blink your eyes';
+    km.innerHTML = '<span class="ok">' + esc(s.name) + ' – please blink your eyes</span>';
     const t0 = Date.now(); let base = 0, closed = false;
     while (Date.now() - t0 < 5000 && K.mode === 'scan') {
       let r = null;
@@ -417,9 +519,9 @@
 
   async function markAttendance(s, v) {
     const ts = Date.now();
-    const gap = Number((K.data.kiosk.settings || {}).gapMin || 2) * 60000;
+    const gap = Number((K.data.kiosk.settings || {}).gapMin || 0) * 60000;
     const prev = K.last[s.id];
-    if (prev && ts - prev.ts < gap) { await showResult(s, 'warn', 'Already marked at ' + t12(prev.ts), prev.label || ''); return; }
+    if (gap && prev && ts - prev.ts < gap) { await showResult(s, 'warn', 'Already Marked At ' + t12ms(prev.ts), prev.label || ''); return; }
     const photo = snap(v, 320).toDataURL('image/jpeg', 0.6);
     const q = { offlineId: s.id.slice(-4) + ts.toString(36), userId: s.id, ts: ts, lat: K.pos ? K.pos.lat : '', lng: K.pos ? K.pos.lng : '', acc: K.pos ? K.pos.acc : '', photo: photo };
     let res = null;
@@ -429,19 +531,19 @@
       catch (e) { if (!e.net) { await showResult(s, 'err', e.message, ''); return; } }
     }
     if (!res) { K.queue.push(q); saveQueue(); updateFoot(); syncQueue(); }
-    if (res && res.result === 'repeat') { K.last[s.id] = { ts: ts, label: res.label }; jset('sbk_last', K.last); await showResult(s, 'warn', 'Already marked at ' + res.time, res.label); return; }
-    if (res && res.result === 'done') { await showResult(s, 'warn', 'Already punched out today', ''); return; }
+    if (res && res.result === 'repeat') { K.last[s.id] = { ts: ts, label: res.label }; jset('sbk_last', K.last); await showResult(s, 'warn', 'Already Marked At ' + t12(res.time), res.label); return; }
+    if (res && res.result === 'done') { await showResult(s, 'warn', 'Already Punched Out Today', ''); return; }
     K.last[s.id] = { ts: ts, label: res ? res.label : '' }; jset('sbk_last', K.last);
-    await showResult(s, 'ok', (res ? res.label : 'Marked attendance') + ' at ' + t12(ts), res ? '' : 'Saved offline – will upload automatically');
+    await showResult(s, 'ok', 'Marked Attendance At ' + t12ms(ts), res ? res.label : 'Saved offline – will upload automatically');
   }
 
   async function showResult(s, kind, big, small) {
     const el = document.createElement('div');
-    el.className = 'done ' + (kind === 'ok' ? '' : kind);
-    el.innerHTML = '<div class="band"></div><div class="ph" style="' + (s.thumb ? 'background-image:url(' + s.thumb + ')' : '') + '"></div><h2>' + esc(s.name) + '</h2><div class="big">' + esc(big) + '</div>' + (small ? '<p>' + esc(small) + '</p>' : '');
+    el.className = 'kdone ' + kind;
+    el.innerHTML = '<div class="arc"></div><div class="kav big" style="' + (s.thumb ? 'background-image:url(' + s.thumb + ')' : '') + '">' + (s.thumb ? '' : SV('user')) + '</div><h2>' + esc(s.name) + '</h2><p>' + esc(big) + '</p>' + (small ? '<small>' + esc(small) + '</small>' : '');
     document.body.appendChild(el);
     try { if (navigator.vibrate) navigator.vibrate(kind === 'ok' ? 120 : [80, 60, 80]); } catch (_) { }
-    await sleep(kind === 'ok' ? 2600 : 2200);
+    await sleep(kind === 'ok' ? 2400 : 2200);
     el.remove();
   }
 
