@@ -115,6 +115,10 @@
       if (v === 'slips') return await renderSlips(h[2]);
       if (v === 'satt') return await renderStaffAtt(h[2]);
       if (v === 'reports') return await renderReports();
+      if (v === 'aday') return await renderAttDetail(h[2]);
+      if (v === 'acct') return renderAcct();
+      if (v === 'pinfo') return await renderInfo('p');
+      if (v === 'einfo') return await renderInfo('e');
       if (v === 'bulkpay') return await renderBulkPay();
       if (v === 'slip') return await renderSlip(h[2], h[3]);
       if (v === 'paylog') return await renderPayLog();
@@ -292,43 +296,8 @@
     box.innerHTML = h;
     if (!bar) return;
     if (!t.next.length) { bar.innerHTML = '<div class="done">✔ Day complete</div>'; return; }
-    bar.innerHTML = t.next.map(n => '<button class="pbtn ' + n + '" data-t="' + n + '">' + PL[n] + '</button>').join('');
+    bar.innerHTML = t.next.map(n => '<button class="pbtn ' + n + '" data-t="' + n + '">' + (n === 'in' || n === 'out' ? '<svg class="ic" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> ' : '') + PL[n] + '</button>').join('');
     $$('.pbtn', bar).forEach(b => b.onclick = () => startPunch(b.dataset.t));
-  }
-
-  // ---- punch flow: selfie (front camera) + GPS ----
-  let camInput = null;
-  function startPunch(type) {
-    if (!navigator.geolocation) return toast('This phone does not support location', true);
-    const locP = new Promise((res, rej) => navigator.geolocation.getCurrentPosition(
-      p => res(p.coords), e => rej(new Error(e.code === 1 ? 'Location permission denied. Allow location for this app and try again.' : 'Could not get location. Turn on GPS and try again.')),
-      { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }));
-    locP.catch(() => { });
-    if (!camInput) {
-      camInput = document.createElement('input');
-      camInput.type = 'file'; camInput.accept = 'image/*'; camInput.setAttribute('capture', 'user');
-      camInput.style.display = 'none'; document.body.appendChild(camInput);
-    }
-    camInput.value = '';
-    camInput.onchange = async () => {
-      const file = camInput.files && camInput.files[0];
-      if (!file) return;
-      loading(true);
-      try {
-        const photo = await shrink(file, PL[type]);
-        const c = await locP;
-        loading(false);
-        const r = await api('punch', { type: type, lat: c.latitude, lng: c.longitude, acc: c.accuracy, photo: photo, device: device() });
-        const p = r.punch;
-        modal('<div class="center"><div style="font-size:46px">' + (p.inside ? '✅' : '⏳') + '</div><h3>' + esc(p.label) + ' at ' + esc(p.time) + '</h3>' +
-          (p.inside ? '<div class="muted">' + esc(p.locName) + ' (' + esc(p.distance) + ' m)</div>'
-            : '<div class="warnbox" style="margin-top:10px">Outside allowed location' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '') + '. Sent to manager for approval.</div>') +
-          '<div class="gap"></div><button class="btn" id="okP">OK</button></div>');
-        on('okP', closeModal);
-        drawToday(r.today);
-      } catch (e) { loading(false); toast(e.message, true); }
-    };
-    camInput.click();
   }
 
   function shrink(file, label) {
@@ -583,38 +552,6 @@
         closeModal(); toast('Saved'); renderFirms();
       } catch (e) { toast(e.message, true); }
     });
-  }
-
-  // ================= MY ATTENDANCE =================
-  async function renderMy() {
-    if (!S.me.onPayroll) return go('#/home');
-    const now = todayStr().slice(0, 7);
-    if (!S.myMonth) S.myMonth = now;
-    const j = await api('myMonth', { month: S.myMonth });
-    const cnt = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0 };
-    j.days.forEach(d => { if (cnt[d.status] !== undefined) cnt[d.status]++; });
-    const p = S.myMonth.split('-').map(Number);
-    const label = new Date(p[0], p[1] - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
-    const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
-    const nextM = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1);
-    const pendN = j.days.filter(d => d.flags.indexOf('pending') >= 0).length;
-    let b = '<div class="datebar"><button id="pm">‹</button><input type="text" value="' + esc(label) + '" readonly><button id="nm"' + (S.myMonth >= now ? ' disabled' : '') + '>›</button></div>' +
-      '<div class="summary">' + [['Present', cnt.P, 'P'], ['Absent', cnt.AB, 'AB'], ['Half Day', cnt.HD, 'HD'], ['Week Off', cnt.WO, 'WO'], ['Paid Leave', cnt.PL, 'PL'], ['Fine', '₹' + Math.round(j.fineTotal), 'AB']]
-        .map(x => '<div><small>' + x[0] + '</small><b class="tag ' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>' +
-      (pendN ? '<div class="warnbox">● ' + pendN + ' approval(s) pending</div>' : '') +
-      '<div class="card" style="padding:4px 14px"><div class="sec" style="margin:10px 0 4px">Attendance Summary</div>';
-    if (!j.days.length) b += '<div class="muted center" style="padding:14px">No days yet.</div>';
-    b += j.days.map(d => {
-      const pp = d.date.split('-').map(Number); const dt = new Date(pp[0], pp[1] - 1, pp[2]);
-      const st = d.status ? ST[d.status] : (d.date === j.today ? (d.punchIn ? 'Present' : 'Not marked') : '–');
-      const extra = d.flags.indexOf('pending') >= 0 ? ' | Approval Pending' : d.flags.indexOf('missed_out') >= 0 ? ' | No punch-out' : '';
-      return '<div class="dayrow" data-d="' + d.date + '"><div><b>' + pp[2] + ' ' + dt.toLocaleString('en-IN', { month: 'short' }) + '</b><small>' + DAYS[dt.getDay()] + '</small></div>' +
-        '<div class="r"><span class="tag ' + d.status + '">' + esc(st) + '</span>' + esc(extra) + '<small>' + (d.punchIn ? esc(d.punchIn) + ' – ' + esc(d.punchOut || 'N/A') : (d.workedMin ? '' : '0:00 Hrs')) + '</small></div><span class="chev">›</span></div>';
-    }).join('') + '</div>';
-    page('My Attendance', b);
-    on('pm', () => { S.myMonth = prevM; renderMy().catch(e => toast(e.message, true)); });
-    on('nm', () => { if (nextM <= now) { S.myMonth = nextM; renderMy().catch(e => toast(e.message, true)); } });
-    $$('.dayrow').forEach(r => r.onclick = () => dayDetail(S.me.id, r.dataset.d, S.me.firmId));
   }
 
   // ================= LOCATIONS =================
@@ -922,7 +859,7 @@
     const firms = firmList();
     const sel = ''; // business is switched from the Home header (like PagarBook)
     app.innerHTML =
-      '<div class="top' + (opts.center ? ' center' : '') + '">' + (opts.back ? '<button class="back" id="backBtn">' + ic('back') + '</button>' : '') + '<h1>' + esc(title) + '</h1>' + sel + (opts.right || '') + '</div>' +
+      '<div class="top' + (opts.center ? ' center' : '') + '">' + (opts.back ? '<button class="back" id="backBtn">' + ic('back') + '</button>' : '') + '<h1>' + esc(title) + (opts.sub ? '<small class="hsub">' + esc(opts.sub) + '</small>' : '') + '</h1>' + sel + (opts.right || '') + '</div>' +
       '<div class="wrap">' + body + '</div>' + (opts.noNav ? '' : nav());
     if ($('#backBtn')) $('#backBtn').onclick = () => history.length > 1 ? history.back() : go('#/home');
     if ($('#firmSel')) $('#firmSel').onchange = e => { S.firm = e.target.value; ls('sb_firm', S.firm); route(); };
@@ -962,6 +899,7 @@
 
   // ================= HOME =================
   async function renderHome() {
+    if (isStaffOnly()) return renderStaffHome();
     const f = curFirm();
     const admin = !isStaffOnly();
     let body = '';
@@ -1052,8 +990,9 @@
     let u = j ? j.user : null;
     if (!u) { const g = await api('getUser', { id: userId }); u = { id: userId, name: g.user.name, mobile: g.user.mobile, payType: g.user.payType, salary: g.user.salary }; }
     const tiles = [['att', 'att', 'Attendance'], ['loans', 'bank', 'Loans'], ['slips', 'report', 'Salary Slips'], ['adv', 'wallet', 'Advances']].filter(t => t[0] === 'att' || canPay);
-    let b = '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || '') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
-    b += '<div class="ptiles">' + tiles.map(t => '<button data-t="' + t[0] + '"><i>' + ic(t[1]) + '</i>' + t[2] + '</button>').join('') + '</div>';
+    const staffView = own && isStaffOnly();
+    let b = staffView ? '' : '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || '') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
+    if (!staffView) b += '<div class="ptiles">' + tiles.map(t => '<button data-t="' + t[0] + '"><i>' + ic(t[1]) + '</i>' + t[2] + '</button>').join('') + '</div>';
     if (j) {
       b += '<div class="sohead"><b>Salary Overview</b>' + (j.canAdd ? '<button id="actB">··· Actions</button>' : '') + '</div>';
       const fys = {};
@@ -1062,9 +1001,9 @@
       if (!S.payFy || !fys[S.payFy] || S.payFyUser !== userId) { S.payFy = keys[keys.length - 1]; S.payFyUser = userId; }
       if (keys.length) b += '<div class="fysel"><button id="fyP"' + (S.payFy <= keys[0] ? ' disabled' : '') + '>' + ic('left') + '</button><span>FY ' + S.payFy + '-' + String(S.payFy + 1).slice(2) + '</span><button id="fyN"' + (S.payFy >= keys[keys.length - 1] ? ' disabled' : '') + '>' + ic('right') + '</button></div>';
       const all = j.months.slice().reverse(); // oldest → newest, for previous-month labels
-      b += (fys[S.payFy] || []).map((m, i) => monthAcc(m, j, all, i === 0)).join('') || emptyState('No salary yet');
+      b += (fys[S.payFy] || []).map((m, i) => monthAcc(m, j, all, i === 0, own)).join('') || emptyState('No salary yet');
     }
-    page(u.name, b, { back: true, center: true, right: (!own && (isAdmin() || hasPerm('staff_edit'))) ? '<button class="tl" id="edB">Edit</button>' : '' });
+    page(staffView ? 'Salary Overview' : u.name, b, { back: true, center: true, right: (!own && (isAdmin() || hasPerm('staff_edit'))) ? '<button class="tl" id="edB">Edit</button>' : '' });
     on('edB', () => go('#/user/' + userId));
     $$('.ptiles button').forEach(x => x.onclick = () => {
       const t = x.dataset.t;
@@ -1083,24 +1022,25 @@
     $$('.lrow .lh').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
     $$('[data-vd]').forEach(a => a.onclick = () => go('#/mdet/' + userId + '/' + a.dataset.vd));
     $$('[data-es]').forEach(a => a.onclick = () => go('#/user/' + userId));
+    $$('[data-pay]').forEach(a => a.onclick = e => { e.stopPropagation(); S.mdTab = 'Payments'; go('#/mdet/' + userId + '/' + a.dataset.pay); });
   }
 
-  function monthAcc(m, j, all, open) {
+  function monthAcc(m, j, all, open, own) {
     const p = m.month.split('-').map(Number);
     const dim = new Date(p[0], p[1], 0).getDate();
     const cur = m.month === j.today.slice(0, 7);
     const lastDay = cur ? Number(j.today.slice(8)) : dim;
     const mon = MN[p[1] - 1];
     const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
-    const earnRows = [['Salary (' + m.payable + ' payable days)', m.earned]]; if (m.bonus) earnRows.push(['Bonus / additions', m.bonus]);
+    const earnRows = [['Basic (' + m.payable + ' payable days)', m.earned]]; if (m.bonus) earnRows.push(['Bonus / additions', m.bonus]);
     const dedRows = []; if (m.fines) dedRows.push(['Fines', m.fines]); if (m.advRec) dedRows.push(['Advance recovery', m.advRec]); if (m.emi) dedRows.push(['Loan EMI', m.emi]); if (m.otherDed) dedRows.push(['Other deductions', m.otherDed]);
-    const row = (label, v, det) => '<div class="lrow"><div class="lh"><span>' + esc(label) + '</span><span>' + amt(v) + (det ? ic('down') : '') + '</span></div>' + (det ? '<div class="ld">' + det.map(d => '<div><span>' + esc(d[0]) + '</span><span>' + amt(d[1]) + '</span></div>').join('') + '</div>' : '') + '</div>';
+    const row = (label, v, det, pay) => '<div class="lrow"' + (pay ? ' data-pay="' + m.month + '"' : '') + '><div class="lh"><span>' + esc(label) + '</span><span>' + amt(v) + (det ? ic('down') : pay ? ic('right') : '') + '</span></div>' + (det ? '<div class="ld">' + det.map(d => '<div><span>' + esc(d[0]) + '</span><span>' + amt(d[1]) + '</span></div>').join('') + '</div>' : '') + '</div>';
     return '<div class="macc' + (open ? ' open' : '') + '"><div class="mh"><b>' + monName(m.month) + (m.locked ? ' 🔒' : '') + '</b><span>' + (open ? '' : amt(m.closing)) + ic(open ? 'up' : 'down', 18) + '</span></div><div class="mb">' +
       '<div class="kv4"><div><small>Due Amount</small><b>' + amt(m.closing) + '</b></div><div><small>Date</small><b>01 ' + mon + "' " + String(p[0]).slice(2) + ' - ' + pad(lastDay) + ' ' + mon + "' " + String(p[0]).slice(2) + '</b></div>' +
       '<div><small>Payable Days</small><b>' + m.payable + '</b></div><div><a data-vd="' + m.month + '">View Details</a></div></div>' +
       (j.canAdd ? '<a class="link" data-es="1" style="font-size:13px;padding:2px 0">Edit Salary</a>' : '') +
       row('Earnings', r2(m.earned + m.bonus), earnRows) + row('Deductions', m.deductions, dedRows.length ? dedRows : null) +
-      row('Net Payable Amount', m.net) + row('Payments', m.payments) + row(monName(prevM) + ' Closing Balance', m.opening) +
+      row(own ? 'Net Receivable Amount' : 'Net Payable Amount', m.net) + row('Payments', m.payments, null, m.payments > 0) + row(monName(prevM) + ' Closing Balance', m.opening) +
       '</div></div>';
   }
   function r2(x) { return Math.round((Number(x) || 0) * 100) / 100; }
@@ -1128,13 +1068,15 @@
       (m.emis || []).filter(e => !e.changed && !(m.entries || []).some(x => x.type === 'loan_emi' && x.loanId === e.loanId)).forEach(e => items.push({ date: month + '-01', type: 'Loan EMI (auto)', amount: e.amount }));
       if (!m.earned && !items.length) items = [];
     } else {
-      (m.entries || []).filter(e => e.type === 'payment' || e.type === 'advance').forEach(e => items.push({ date: e.date, type: e.label + (e.mode ? ' · ' + e.mode.toUpperCase() : ''), amount: e.amount, note: e.note, by: e.by, id: e.id }));
+      (m.entries || []).filter(e => e.type === 'payment' || e.type === 'advance').forEach(e => items.push({ date: e.date, type: e.type === 'payment' ? 'Payment' : 'Advance', amount: e.amount, note: e.note, by: e.by, id: e.id,
+        det: [['Entry Date', fmtD(e.date)], ['Created By', e.by || '-'], ['Last Updated At', e.at ? fmtD(e.at.slice(0, 10)) : '-'], ['Payment Mode', (e.mode || '-').toUpperCase()], ['Payment Category', e.type === 'payment' ? 'Salary Payment' : 'Advance'], ['Description', e.note || '-']] }));
     }
     items.sort((x, y) => x.date < y.date ? -1 : 1);
     let b = '<div class="tabs">' + ['Earnings', 'Deductions', 'Payments'].map(t => '<button data-t="' + t + '" class="' + (t === S.mdTab ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
-    b += items.length ? items.map(x => '<div class="rec"><div class="rt"><span>Date Created: <b>' + fmtD(x.date) + '</b></span>' + (x.note || x.by ? ic('down', 18) : '') + '</div>' +
+    b += items.length ? items.map(x => '<div class="rec"><div class="rt"><span>Date Created: <b>' + fmtD(x.date) + '</b></span>' + (x.det || x.note || x.by ? ic('down', 18) : '') + '</div>' +
       '<div class="kv4"><div><small>Action Type</small><b>' + esc(x.type) + '</b></div><div><small>Amount</small><b>' + amt(x.amount) + '</b></div></div>' +
-      ((x.note || x.by) ? '<div class="muted hidden xd" style="margin-top:8px">' + esc(x.note || '') + (x.by ? (x.note ? ' · ' : '') + 'by ' + esc(x.by) : '') + '</div>' : '') +
+      (x.det ? '<div class="kv4 hidden xd" style="border-top:1px solid var(--line);padding-top:10px">' + x.det.map(d => '<div><small>' + esc(d[0]) + '</small><b>' + esc(d[1]) + '</b></div>').join('') + '</div>' :
+        (x.note || x.by) ? '<div class="muted hidden xd" style="margin-top:8px">' + esc(x.note || '') + (x.by ? (x.note ? ' · ' : '') + 'by ' + esc(x.by) : '') + '</div>' : '') +
       (x.id && j.canAdd && !m.locked ? '<button class="link dl" data-e="' + esc(x.id) + '" style="color:var(--ab);font-size:13px;padding:6px 0 0">Delete</button>' : '') + '</div>').join('')
       : emptyState('No ' + S.mdTab.replace(/s$/, '') + ' Records');
     page(monName(month), b, { back: true, center: true, right: j.canAdd && !m.locked ? '<button class="ib" id="mm">' + ic('more') + '</button>' : '' });
@@ -1480,6 +1422,7 @@
 
   // ================= SETTINGS (hub) =================
   function renderAccount() {
+    if (isStaffOnly()) return renderStaffSettings();
     const m = S.me;
     const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
     let b = '<div class="prof">' + avatar(m.name, '') + '<div><b style="font-size:17px">' + esc(m.name) + '</b><div class="muted">' + esc(m.mobile) + ' · <span class="badge ' + m.role + '">' + ROLE[m.role] + '</span></div>' + (m.onPayroll ? '<div class="muted">Staff of ' + esc(m.firmName) + '</div>' : '') + '</div></div>';
@@ -1514,7 +1457,274 @@
     if (deferredPrompt) { $('#inst').classList.remove('hidden'); on('inst', () => { deferredPrompt.prompt(); deferredPrompt = null; $('#inst').classList.add('hidden'); }); }
   }
 
-  // ================= INSTALL / START =================
+  // ================= STAFF APP (PagarBook-style) =================
+  // Plus code (Open Location Code) – shown like "QXGM+XX" under the camera
+  function plusCode(lat, lng) {
+    const A = '23456789CFGHJMPQRVWX';
+    lat = Math.min(89.9999, Math.max(-90, lat)); lng = ((lng + 180) % 360 + 360) % 360 - 180;
+    let la = lat + 90, ln = lng + 180, code = '', res = 20;
+    for (let i = 0; i < 5; i++) {
+      const a = Math.floor(la / res), b = Math.floor(ln / res);
+      la -= a * res; ln -= b * res; code += A[a] + A[b]; res /= 20;
+      if (i === 3) code += '+';
+    }
+    return code.slice(4);
+  }
+  const addrCache = {};
+  async function addressOf(lat, lng) {
+    const k = lat.toFixed(4) + ',' + lng.toFixed(4);
+    if (addrCache[k]) return addrCache[k];
+    let txt = plusCode(lat, lng);
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&addressdetails=1&lat=' + lat + '&lon=' + lng, { headers: { 'Accept-Language': 'en' } });
+      const j = await r.json();
+      const a = j.address || {};
+      const parts = [a.road, a.neighbourhood || a.suburb || a.quarter, a.city || a.town || a.village || a.county, a.state].filter(Boolean);
+      if (parts.length) txt += ', ' + parts.join(', ');
+    } catch (_) { }
+    addrCache[k] = txt;
+    return txt;
+  }
+
+  // ---- Mark Attendance: live camera + location → preview → Submit ----
+  function startPunch(type) {
+    if (!navigator.geolocation) return toast('This phone does not support location', true);
+    if (!ls('sb_perm_seen')) {
+      modal('<div style="padding:4px 2px"><div style="font-size:16px;margin-bottom:14px">To continue, please allow the access to the following</div>' +
+        '<div class="permrow">' + ic('camera') + ' Camera</div><div class="permrow">' + ic('pin') + ' Location</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:24px;margin-top:16px"><button class="link" id="pc">CANCEL</button><button class="link" id="po">OKAY</button></div></div>');
+      on('pc', closeModal);
+      on('po', () => { ls('sb_perm_seen', '1'); closeModal(); startPunch(type); });
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return fallbackPunch(type);
+    const label = PL[type];
+    const ov = document.createElement('div');
+    ov.className = 'camx';
+    ov.innerHTML = '<div class="camtop"><button id="cxB">' + ic('back') + '</button><b>Mark Attendance</b><button id="cxF" title="Switch camera">' + ic('camera') + '</button></div>' +
+      '<video id="cxV" autoplay muted playsinline></video><img id="cxI" class="hidden">' +
+      '<div class="campanel" id="cxP"></div>';
+    document.body.appendChild(ov);
+    const v = $('#cxV', ov), img = $('#cxI', ov), panel = $('#cxP', ov);
+    let stream = null, facing = 'user', pos = null, addr = '', photo = '', closed = false;
+    const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+    const close = () => { closed = true; stop(); ov.remove(); };
+    const startCam = async () => {
+      stop();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
+        v.srcObject = stream; v.style.transform = facing === 'user' ? 'scaleX(-1)' : 'none'; await v.play();
+      } catch (e) { close(); toast('Camera not allowed. Allow camera access for this app in Chrome settings.', true); }
+    };
+    const getLoc = () => {
+      pos = null; addr = ''; drawPanel();
+      navigator.geolocation.getCurrentPosition(async p => {
+        pos = p.coords; addr = plusCode(pos.latitude, pos.longitude); drawPanel();
+        addr = await addressOf(pos.latitude, pos.longitude); if (!closed) drawPanel();
+      }, e => { addr = e.code === 1 ? 'Location permission denied – allow location and tap ⟳' : 'Could not get location – turn on GPS and tap ⟳'; drawPanel(); },
+      { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    };
+    const now = () => { const d = new Date(); return d.getDate() + ' ' + MN[d.getMonth()] + ', ' + DAYS[d.getDay()] + ' | ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase(); };
+    function drawPanel() {
+      if (closed) return;
+      if (!photo) {
+        panel.innerHTML = '<div class="locl">' + ic('pin', 18) + '<span>' + esc(addr || 'Loading...') + '</span><button id="cxR">' + ic('clock', 18) + '</button></div>' +
+          '<div class="camrow"><button class="link" id="cxC">Cancel</button><button class="shut" id="cxS"></button><span style="width:56px"></span></div>';
+        $('#cxR', panel).innerHTML = '<svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
+        $('#cxR', panel).onclick = getLoc;
+        $('#cxC', panel).onclick = close;
+        $('#cxS', panel).onclick = shoot;
+      } else {
+        panel.innerHTML = '<div class="muted">Mark ' + esc(label) + '</div><b style="display:block;margin:2px 0 8px">' + now() + '</b><div class="addr">' + esc(addr || 'Getting location…') + '</div>' +
+          '<button class="btn" id="cxSub"' + (pos ? '' : ' disabled') + '>Submit</button><div class="center"><button class="link" id="cxRt">Retake</button></div>';
+        $('#cxRt', panel).onclick = () => { photo = ''; img.classList.add('hidden'); v.classList.remove('hidden'); startCam(); drawPanel(); };
+        $('#cxSub', panel).onclick = submit;
+      }
+    }
+    function shoot() {
+      if (!v.videoWidth) return;
+      const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      if (facing === 'user') { g.translate(w, 0); g.scale(-1, 1); }
+      g.drawImage(v, 0, 0, w, h); g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, h - 44, w, 44);
+      g.fillStyle = '#fff'; g.font = '14px sans-serif';
+      g.fillText(S.me.name + ' · ' + label + ' · ' + new Date().toLocaleString('en-IN'), 8, h - 26);
+      g.fillText((addr || '').slice(0, 70), 8, h - 8);
+      photo = c.toDataURL('image/jpeg', 0.6);
+      img.src = photo; img.classList.remove('hidden'); v.classList.add('hidden'); stop();
+      drawPanel();
+    }
+    async function submit() {
+      if (!pos) return toast('Waiting for location…', true);
+      const b = $('#cxSub', panel); b.disabled = true; b.textContent = 'Submitting…';
+      try {
+        const r = await api('punch', { type: type, lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy, photo: photo, device: device() });
+        close();
+        const p = r.punch;
+        modal('<div class="center"><div style="font-size:46px">' + (p.inside ? '✅' : '⏳') + '</div><h3>' + esc(p.label) + ' at ' + esc(t12(p.time)) + '</h3>' +
+          (p.inside ? '<div class="muted">' + esc(p.locName) + ' (' + esc(p.distance) + ' m)</div>' : '<div class="warnbox" style="margin-top:10px">Outside allowed location' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '') + '. Sent to manager for approval.</div>') +
+          '<div class="gap"></div><button class="btn" id="okP">OK</button></div>');
+        on('okP', closeModal);
+        drawToday(r.today);
+      } catch (e) { b.disabled = false; b.textContent = 'Submit'; toast(e.message, true); }
+    }
+    $('#cxB', ov).onclick = close;
+    $('#cxF', ov).onclick = () => { if (photo) return; facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+    drawPanel(); startCam(); getLoc();
+  }
+
+  // Older phones without live camera support: use the camera app
+  let camInput = null;
+  function fallbackPunch(type) {
+    const locP = new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'Location permission denied.' : 'Could not get location. Turn on GPS.')), { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }));
+    locP.catch(() => { });
+    if (!camInput) { camInput = document.createElement('input'); camInput.type = 'file'; camInput.accept = 'image/*'; camInput.setAttribute('capture', 'user'); camInput.style.display = 'none'; document.body.appendChild(camInput); }
+    camInput.value = '';
+    camInput.onchange = async () => {
+      const file = camInput.files && camInput.files[0]; if (!file) return;
+      loading(true);
+      try { const photo = await shrink(file, PL[type]); const c = await locP; loading(false); const r = await api('punch', { type: type, lat: c.latitude, lng: c.longitude, acc: c.accuracy, photo: photo, device: device() }); toast(r.punch.label + ' at ' + r.punch.time); drawToday(r.today); }
+      catch (e) { loading(false); toast(e.message, true); }
+    };
+    camInput.click();
+  }
+
+  // ---- Staff Home ----
+  async function renderStaffHome() {
+    const tiles = [['#/my', 'att', 'Attendance']];
+    if (S.me.salaryView) tiles.push(['#/staff/' + S.me.id, 'report', 'Salary Overview'], ['#/slips/' + S.me.id, 'book', 'Salary Slips'], ['#/loans/' + S.me.id, 'bank', 'Loan'], ['#/adv/' + S.me.id, 'wallet', 'Advances']);
+    if (S.me.selfie) tiles.push(['#/acct', 'bell', 'Notifications']);
+    let body = '<div class="hi">Hello, <b>' + esc(S.me.name.split(' ')[0]) + '</b></div>';
+    if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"></div>';
+    body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + ic(t[1], 26) + '</span><span>' + t[2] + '</span></button>').join('') + '</div>';
+    body += '<div class="credit">Developed by : Nikhil</div>';
+    if (S.me.selfie) body += '<div style="height:80px"></div><div class="punchbar big" id="punchBar"></div>';
+    app.innerHTML = '<div class="shead2"><button class="fpill" id="fp">' + ic('firm', 18) + '<span>' + esc(S.me.firmName || 'StaffBook') + '</span>' + ic('down', 16) + '</button>' +
+      '<button class="me2" id="meB" style="' + (S.me.thumb ? 'background-image:url(' + S.me.thumb + ')' : '') + '">' + (S.me.thumb ? '' : esc(initials(S.me.name))) + '</button></div>' +
+      '<div class="wrap">' + body + '</div>' + nav();
+    on('meB', () => go('#/account'));
+    $$('.tile[data-h]').forEach(b => b.onclick = () => go(b.dataset.h));
+    if (S.me.selfie) { loadToday(); pushCard(); }
+  }
+
+  // ---- Staff Attendance (month) ----
+  async function renderMy() {
+    if (!S.me.onPayroll) return go('#/home');
+    const now = todayStr().slice(0, 7);
+    if (!S.myMonth) S.myMonth = now;
+    const j = await api('myMonth', { month: S.myMonth });
+    const c = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0 };
+    j.days.forEach(d => { if (c[d.status] !== undefined) c[d.status]++; });
+    const p = S.myMonth.split('-').map(Number);
+    const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
+    const nextM = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1);
+    const hm = m => Math.floor(m / 60) + ':' + pad(Math.round(m % 60));
+    let b = '<div class="mcard2"><div class="mnav"><button id="pm">' + ic('left') + '</button><b>' + MN[p[1] - 1] + ', ' + p[0] + '</b><button id="nm"' + (S.myMonth >= now ? ' disabled' : '') + '>' + ic('right') + '</button></div>' +
+      '<div class="g3">' + [['Present', (c.P + c.HD * 0.5 + c.PL).toFixed(1)], ['Absent', c.AB], ['Half Day', c.HD], ['Weekly Off', c.WO], ['Fine', hm(j.fineMin || 0)], ['Leave', c.PL]].map(x => '<div><small>' + x[0] + '</small><b>' + x[1] + '</b></div>').join('') + '</div></div>';
+    b += '<div class="card"><div class="sec" style="margin-top:0;font-size:18px">Attendance Summary</div>';
+    b += j.days.length ? j.days.map(d => {
+      const q = d.date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
+      const st = d.status ? ST2[d.status] : (d.punchIn ? 'Present' : (d.weekOffDay ? 'Weekly Off' : (d.date === j.today ? 'Not marked' : '–')));
+      const shifty = (st === 'Present' || st === 'Half Day') ? st + ' | ' + (j.shift ? 'Shift ' + j.shift : 'Common Shift') : st;
+      const sub = d.punchIn ? t12(d.punchIn) + ' - ' + t12(d.punchOut) : (d.workedMin ? hm(d.workedMin) + ' Hrs' : '0:00 Hrs');
+      const flag = d.flags.indexOf('pending') >= 0 ? ' <span class="badge manager">Pending</span>' : '';
+      return '<div class="drow" data-d="' + d.date + '"><div><b>' + q[2] + ' ' + MN[q[1] - 1] + '</b><small>' + dt.toLocaleString('en-IN', { weekday: 'long' }) + '</small></div><div class="r"><span>' + esc(shifty) + flag + '</span><small>' + esc(sub) + '</small></div>' + ic('right', 18) + '</div>';
+    }).join('') : '<div class="muted center" style="padding:14px">No days yet</div>';
+    b += '</div>';
+    if (S.me.selfie) b += '<div style="height:70px"></div><div class="punchbar big" id="punchBar"></div><div id="todayBox" class="hidden"></div>';
+    page('Attendance', b);
+    on('pm', () => { S.myMonth = prevM; renderMy().catch(e => toast(e.message, true)); });
+    on('nm', () => { if (nextM <= now) { S.myMonth = nextM; renderMy().catch(e => toast(e.message, true)); } });
+    $$('.drow').forEach(r => r.onclick = () => go('#/aday/' + r.dataset.d));
+    if (S.me.selfie) loadToday();
+  }
+
+  // ---- Attendance Detail (one day, own) ----
+  async function renderAttDetail(date) {
+    const d = await api('getDay', { userId: S.me.id, date: date });
+    const q = date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
+    const lines = [];
+    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.label) + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
+    d.log.forEach(l => {
+      let t = l.action;
+      if (l.action === 'att_mark') t = l.d.to === 'Cleared' ? 'Mark cleared' : 'Approved ' + l.d.to;
+      else if (l.action === 'punch_approve') t = 'Approved ' + l.d.type + ' Time';
+      else if (l.action === 'punch_reject') t = 'Rejected ' + l.d.type;
+      else if (l.action === 'missed_out_time') t = 'Punch-out time entered ' + l.d.time;
+      else if (l.action === 'att_note') t = 'Note: ' + (l.d.note || '');
+      else if (l.action === 'fine_applied') t = l.d.type + ' ₹' + l.d.amount;
+      else if (l.action === 'fine_pardoned') t = l.d.type + ' pardoned';
+      lines.push({ ts: l.ts, txt: t, by: l.by });
+    });
+    lines.sort((a, b) => a.ts < b.ts ? 1 : -1);
+    const fmtTs = ts => { const x = ts.split(' '); const dd = x[0].split('-').map(Number); return dd[2] + ' ' + MN[dd[1] - 1] + ', ' + t12((x[1] || '').slice(0, 5)).toUpperCase(); };
+    const st = d.status ? ST2[d.status] : (d.punchIn ? 'Present' : '');
+    let b = '';
+    if (!st && !lines.length) b = '<div class="empty" style="padding-top:120px"><b style="color:var(--ink)">No Entries Available</b></div>';
+    else {
+      b += '<div class="card"><div class="trow" style="align-items:center"><div><b>' + (d.shift ? 'Shift ' + esc(d.shift) : 'Common Shift') + '</b><div class="muted">' + t12(d.punchIn) + ' - ' + t12(d.punchOut) + (d.workedMin !== '' ? ' · ' + hrs(d.workedMin) : '') + '</div></div><span>' + esc(st) + '</span></div></div>';
+      if (d.note) b += '<div class="info">📝 ' + esc(d.note) + '</div>';
+      if (lines.length) b += '<div class="card"><div class="sec" style="margin-top:0;font-size:18px">Log</div>' + lines.map(l => '<div class="logl"><div class="lt" ' + (l.photo ? 'data-p="' + esc(l.photo) + '"' : '') + '>' + ic(l.photo ? 'camera' : 'user') + '</div><div>' + esc(l.txt) + '<small>By ' + esc(l.by) + ' on ' + esc(fmtTs(l.ts)) + '</small></div></div>').join('') + '</div>';
+      if (d.fines.length) b += '<div class="card"><div class="sec" style="margin-top:0">Fines</div>' + d.fines.map(x => '<div class="trow"><span>' + esc(x.label) + '</span><b>' + amt(x.amount) + '</b></div>').join('') + '</div>';
+    }
+    page('Attendance Detail', b, { back: true, sub: q[2] + ' ' + MN[q[1] - 1] + ', ' + q[0] + ' | ' + DAYS[dt.getDay()] });
+    $$('.lt[data-p]').forEach(el => api('getPhoto', { punchId: el.dataset.p }, true).then(r => {
+      el.style.backgroundImage = 'url(' + r.photo + ')'; el.innerHTML = '';
+      el.onclick = () => { const v = document.createElement('div'); v.className = 'photo-full'; v.innerHTML = '<button class="pfx">' + ic('x', 24) + '</button><img src="' + r.photo + '">'; v.onclick = () => v.remove(); document.body.appendChild(v); };
+    }).catch(() => { }));
+  }
+
+  // ---- Staff Settings ----
+  function renderStaffSettings() {
+    const m = S.me;
+    const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
+    app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
+      '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
+      '<div class="center muted" style="margin-top:18px">App Version: v5.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+    on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
+    on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
+  }
+
+  function renderAcct() {
+    const m = S.me;
+    const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
+    page('Account Settings', '<div class="menu">' + row('cp', 'key', 'Change password') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
+      '<button id="inst" class="hidden"><i>' + ic('phone') + '</i><span>Install app on this phone</span></button></div><div id="pushBox"></div>', { back: true, center: true });
+    on('cp', () => go('#/password'));
+    on('np', async () => {
+      try {
+        const okk = await ensurePush(true);
+        if (!okk) return toast('Notifications are blocked for this app. Allow them in Chrome site settings.', true);
+        const r = await api('testPush');
+        toast(r.helperOnline ? 'Reminders are on. A test notification is on its way.' : 'Reminders are on, but the server helper looks offline.', !r.helperOnline);
+      } catch (e) { toast(e.message, true); }
+    });
+    if (deferredPrompt) { $('#inst').classList.remove('hidden'); on('inst', () => { deferredPrompt.prompt(); deferredPrompt = null; $('#inst').classList.add('hidden'); }); }
+  }
+
+  async function renderInfo(kind) {
+    const u = (await api('getUser', { id: S.me.id })).user;
+    const row = (k, v) => '<div class="irow"><span>' + esc(k) + '</span><b>' + esc(v === '' || v == null ? 'Not Added' : v) + '</b></div>';
+    const sec = (t, rows) => '<div class="isec open"><div class="ih">' + esc(t) + ic('up', 18) + '</div><div class="ib">' + rows + '</div></div>';
+    const dd = d => { if (!d) return ''; const q = d.split('-').map(Number); return q[2] + ' ' + MN[q[1] - 1] + ', ' + q[0]; };
+    let b;
+    if (kind === 'p') {
+      b = sec('Profile Information', row('Name', u.name) + row('Staff ID', u.id.slice(-6)) + row('Contact Number', u.mobile)) +
+        sec('Personal Information', row('Business', u.firmName) + row('Role', ROLE[u.role]) + row('Joining Date', dd(u.joinDate)));
+    } else {
+      const wo = (u.weekOff || []).map(i => DAYS[i]).join(', ');
+      b = sec('Employment Information', row('Business', u.firmName) + row('Joining Date', dd(u.joinDate)) + row('Salary Type', u.payType ? u.payType.charAt(0).toUpperCase() + u.payType.slice(1) : '') +
+        (S.me.salaryView ? row(u.payType === 'daily' ? 'Daily Wage' : u.payType === 'hourly' ? 'Hourly Rate' : 'Monthly Salary', u.salary ? '₹' + Number(u.salary).toLocaleString('en-IN') : '') : '') +
+        row('Shift', u.shiftStart && u.shiftEnd ? t12(u.shiftStart) + ' - ' + t12(u.shiftEnd) : '') + row('Weekly Off', wo ? wo + (u.weekOffPaid ? ' (Paid)' : ' (Unpaid)') : '') +
+        row('Lunch Break', u.breakOn ? (u.breakMin || 0) + ' min' : 'No') + row('Selfie Attendance', u.selfie ? 'Yes' : 'No'));
+    }
+    page(kind === 'p' ? 'Personal Info' : 'Employment Information', b, { back: true, center: true });
+    $$('.isec .ih').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
+  }
+
+  // ================= INSTALL / START =================  // ================= INSTALL / START =================
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
   if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
