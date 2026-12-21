@@ -85,30 +85,6 @@
   function hasPerm(p) { return S.me && S.me.perms.indexOf(p) >= 0; }
   function isAdmin() { return S.me && (S.me.role === 'admin' || S.me.role === 'mainadmin'); }
 
-  // ---------------- layout ----------------
-  function page(title, body, opts) {
-    opts = opts || {};
-    const firms = firmList();
-    const sel = opts.firmSel && firms.length > 1
-      ? '<select class="firmsel" id="firmSel">' + firms.map(f => '<option value="' + esc(f.id) + '"' + (f.id === (curFirm() || {}).id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select>'
-      : (opts.firmSel && firms.length === 1 ? '<span class="muted" style="color:#cfe0e6">' + esc(firms[0].name) + '</span>' : '');
-    app.innerHTML =
-      '<div class="top">' + (opts.back ? '<button class="back" id="backBtn">‹</button>' : '') + '<h1>' + esc(title) + '</h1>' + sel + '</div>' +
-      '<div class="wrap">' + body + '</div>' + (opts.noNav ? '' : nav());
-    if ($('#backBtn')) $('#backBtn').onclick = () => history.length > 1 ? history.back() : go('#/home');
-    if ($('#firmSel')) $('#firmSel').onchange = e => { S.firm = e.target.value; ls('sb_firm', S.firm); route(); };
-  }
-
-  function nav() {
-    const h = location.hash || '#/home';
-    const items = [['#/home', '⌂', 'Home']];
-    if (curFirm() && hasPerm('att_view')) items.push(['#/attendance', '☑', 'Attendance']);
-    if (curFirm() && (hasPerm('staff_view') || isAdmin())) items.push(['#/team', '👥', 'Team']);
-    if (S.me.onPayroll) items.push(['#/my', '📅', 'My Days']);
-    items.push(['#/account', '⚙', 'Account']);
-    return '<nav class="nav">' + items.map(i => '<a href="' + i[0] + '" class="' + (h.indexOf(i[0]) === 0 ? 'on' : '') + '"><span class="i">' + i[1] + '</span>' + i[2] + '</a>').join('') + '</nav>';
-  }
-
   // ---------------- router ----------------
   async function route() {
     closeModal();
@@ -131,7 +107,15 @@
       if (v === 'locations') return await renderLocations();
       if (v === 'settings') return await renderSettings();
       if (v === 'salary') return await renderSalary();
-      if (v === 'pay') return await renderPay(h[2] || '');
+      if (v === 'pay') return await renderProfile(h[2] || S.me.id);
+      if (v === 'staff') return h[2] ? await renderProfile(h[2]) : await renderStaffList();
+      if (v === 'mdet') return await renderMonthDetail(h[2], h[3]);
+      if (v === 'loans') return await renderLoans(h[2]);
+      if (v === 'adv') return await renderAdvances(h[2]);
+      if (v === 'slips') return await renderSlips(h[2]);
+      if (v === 'satt') return await renderStaffAtt(h[2]);
+      if (v === 'reports') return await renderReports();
+      if (v === 'bulkpay') return await renderBulkPay();
       if (v === 'slip') return await renderSlip(h[2], h[3]);
       if (v === 'paylog') return await renderPayLog();
       if (v === 'opening') return await renderOpening();
@@ -244,40 +228,6 @@
     } catch (_) { }
     try { await api('logout'); } catch (_) { }
     clearLogin(); go('#/home'); route();
-  }
-
-  // ================= HOME =================
-  let homeApprovalCount = null;
-  async function renderHome() {
-    const f = curFirm();
-    const tiles = [];
-    const approver = f && (hasPerm('punch_approve') || hasPerm('fine_approve') || hasPerm('att_mark'));
-    if (f && hasPerm('att_view')) tiles.push(['#/attendance', '☑', 'Attendance']);
-    if (approver) tiles.push(['#/approvals', '✅', 'Approvals']);
-    if (f && (hasPerm('staff_view') || isAdmin())) tiles.push(['#/team', '👥', 'Staff & Team']);
-    if (S.me.onPayroll) tiles.push(['#/my', '📅', 'My Attendance']);
-    if (f && hasPerm('pay_view')) tiles.push(['#/salary', '💰', 'Salary & Payments']);
-    if (S.me.salaryView) tiles.push(['#/pay/' + S.me.id, '🧾', 'My Salary']);
-    if (isAdmin()) tiles.push(['#/locations', '📍', 'Locations']);
-    if (hasPerm('kiosk')) tiles.push(['#/kiosks', '🙂', 'Face Kiosk']);
-    if (S.me.role === 'mainadmin') tiles.push(['#/firms', '🏢', 'Firms']);
-    if (S.me.role === 'mainadmin') tiles.push(['#/settings', '🛠', 'Settings']);
-    tiles.push(['#/account', '⚙', 'Account']);
-    let body = '<div class="hello">Hello,<b>' + esc(S.me.name) + ' <span class="badge ' + esc(S.me.role) + '">' + ROLE[S.me.role] + '</span></b></div>';
-    if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"><div class="card muted center">Loading today…</div></div>';
-    if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first firm.</div>';
-    if (!firmList().length && S.me.role !== 'mainadmin' && !S.me.onPayroll) body += '<div class="warnbox">No firm is assigned to you yet. Ask the main admin.</div>';
-    body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + t[1] + '</span><span>' + t[2] + '</span>' +
-      (t[0] === '#/approvals' ? '<em class="cnt hidden" id="apCnt"></em>' : '') + '</button>').join('') + '</div>';
-
-    body += '<div class="credit">Developed by : Nikhil</div>';
-    if (S.me.selfie) body += '<div style="height:70px"></div><div class="punchbar" id="punchBar"></div>';
-    page(APP, body, { firmSel: true });
-    $$('.tile[data-h]').forEach(b => b.onclick = () => go(b.dataset.h));
-    if (approver) api('listApprovals', { firmId: f.id }, true).then(j => {
-      const c = $('#apCnt'); if (c && j.count) { c.textContent = j.count; c.classList.remove('hidden'); }
-    }).catch(() => { });
-    if (S.me.selfie) { loadToday(); pushCard(); }
   }
 
   // ---- notifications (attendance reminders) ----
@@ -401,71 +351,6 @@
     });
   }
 
-  // ================= ATTENDANCE BOARD =================
-  async function renderAttendance() {
-    const f = curFirm();
-    if (!f) return go('#/home');
-    const today = todayStr();
-    if (!S.attDate || S.attDate > today) S.attDate = today;
-    const j = await api('getAttendance', { firmId: f.id, date: S.attDate });
-    const list = j.list;
-    const cnt = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0, '': 0 };
-    list.forEach(s => { cnt[s.status || ''] = (cnt[s.status || ''] || 0) + 1; });
-    const sum = [['Present', cnt.P, 'P'], ['Half Day', cnt.HD, 'HD'], ['Absent', cnt.AB, 'AB'], ['Paid Leave', cnt.PL, 'PL'], ['Week Off', cnt.WO, 'WO'], ['Not marked', cnt[''], '']];
-    let body =
-      '<div class="datebar"><button id="prev">‹</button><input type="date" id="dt" max="' + j.today + '" value="' + S.attDate + '"><button id="next"' + (S.attDate >= j.today ? ' disabled' : '') + '>›</button></div>' +
-      '<div class="muted center" style="margin:-4px 0 10px">' + niceDate(S.attDate) + '</div>' +
-      '<div class="summary">' + sum.map(x => '<div><small>' + x[0] + '</small><b class="tag ' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>' +
-      '<input type="text" class="search" id="q" placeholder="Search staff">';
-    if (!list.length) body += '<div class="card muted center">No staff in this firm yet.</div>';
-    body += '<div id="list">' + list.map(s => staffCard(s, j.canMark)).join('') + '</div>';
-    page('Attendance', body, { firmSel: true });
-
-    on('prev', () => { S.attDate = addDays(S.attDate, -1); renderAttendance().catch(e => toast(e.message, true)); });
-    on('next', () => { S.attDate = addDays(S.attDate, 1); renderAttendance().catch(e => toast(e.message, true)); });
-    $('#dt').onchange = e => { if (e.target.value) { S.attDate = e.target.value > j.today ? j.today : e.target.value; renderAttendance().catch(er => toast(er.message, true)); } };
-    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.staff').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
-
-    renderAttendanceRebind(list, j, f);
-  }
-
-  // Re-render only the counters + rebind after one card changes (no full reload)
-  function renderAttendanceRebind(list, j, f) {
-    const cnt = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0, '': 0 };
-    list.forEach(s => { cnt[s.status || ''] = (cnt[s.status || ''] || 0) + 1; });
-    const vals = [cnt.P, cnt.HD, cnt.AB, cnt.PL, cnt.WO, cnt['']];
-    $$('.summary b').forEach((b, i) => b.textContent = vals[i]);
-    $$('.st button').forEach(b => {
-      if (b._bound) return; b._bound = true;
-      b.onclick = async () => {
-        const card = b.closest('.staff'); const id = card.dataset.id; const s = list.find(x => x.id === id);
-        const next = s.status === b.dataset.s ? '' : b.dataset.s;
-        try {
-          const r = await api('markAttendance', { firmId: f.id, date: S.attDate, userId: id, status: next }, true);
-          s.status = r.record.status; s.updatedBy = r.record.updatedBy;
-          card.outerHTML = staffCard(s, j.canMark); renderAttendanceRebind(list, j, f);
-        } catch (e) { toast(e.message, true); }
-      };
-    });
-    $$('.staff .h').forEach(h => { if (h._bound) return; h._bound = true; h.onclick = () => dayDetail(h.closest('.staff').dataset.id, S.attDate, f.id, () => renderAttendance().catch(e => toast(e.message, true))); });
-  }
-
-  function staffCard(s, canMark) {
-    const fl = s.flags || [];
-    let right = s.status ? '<span class="tag ' + s.status + '">' + ST[s.status] + '</span>' : (s.weekOffDay ? '<span class="tag WO">Week-off day</span>' : '<span class="muted">Not marked</span>');
-    const meta = [];
-    if (s.shift) meta.push('Shift ' + s.shift);
-    if (s.punchIn) meta.push('In ' + s.punchIn + (s.punchOut ? ' · Out ' + s.punchOut : ''));
-    if (s.workedMin !== '' && s.workedMin !== undefined) meta.push('Worked ' + hrs(s.workedMin));
-    if (s.weekOffDay) meta.push('Week off ' + (s.weekOffPaid ? '(paid)' : '(unpaid)'));
-    if (s.note) meta.push('📝 ' + s.note);
-    if (s.updatedBy) meta.push('by ' + s.updatedBy);
-    const badges = (s.selfie && !s.pushOn ? '<span class="badge">🔕 Reminders off</span> ' : '') + (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span>' : '');
-    const btns = canMark ? '<div class="st">' + ['P', 'HD', 'AB', 'PL', 'WO'].map(k => '<button data-s="' + k + '" class="' + k + (s.status === k ? ' on' : '') + '">' + k + '</button>').join('') + '</div>' : '';
-    return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + (s.role !== 'staff' ? ' <span class="badge ' + s.role + '">' + ROLE[s.role] + '</span>' : '') + '</b>' + right + '</div>' +
-      (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + btns + '</div>';
-  }
-
   // Day detail (own day or, for managers, any staff's day)
   async function dayDetail(userId, date, firmId, after) {
     let d;
@@ -516,7 +401,6 @@
   async function renderTeam() {
     const f = curFirm();
     const tabs = [];
-    if (f && (hasPerm('staff_view') || isAdmin())) tabs.push(['staff', 'Staff']);
     if (isAdmin()) tabs.push(['managers', 'Managers']);
     if (S.me.role === 'mainadmin') tabs.push(['admins', 'Admins']);
     if (!tabs.length) return go('#/home');
@@ -536,7 +420,7 @@
       : '<div class="card muted center">Nobody here yet.</div>';
     const canAdd = kind === 'staff' ? (isAdmin() || hasPerm('staff_add')) : (kind === 'managers' ? isAdmin() : S.me.role === 'mainadmin');
     if (canAdd) body += '<button class="fab" id="add">＋ Add ' + (kind === 'staff' ? 'Staff' : kind === 'managers' ? 'Manager' : 'Admin') + '</button>';
-    page(kind === 'staff' ? 'Staff' : 'Team', body, { firmSel: kind === 'staff' });
+    page('Managers & Admins', body, { back: true, center: true });
     $$('.tabs button').forEach(b => b.onclick = () => { S.teamTab = b.dataset.t; renderTeam().catch(e => toast(e.message, true)); });
     $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.li').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
     $$('.li').forEach(li => li.onclick = () => go('#/user/' + li.dataset.id));
@@ -733,90 +617,6 @@
     $$('.dayrow').forEach(r => r.onclick = () => dayDetail(S.me.id, r.dataset.d, S.me.firmId));
   }
 
-  // ================= APPROVALS =================
-  async function renderApprovals() {
-    const f = curFirm();
-    if (!f) return go('#/home');
-    const j = await api('listApprovals', { firmId: f.id });
-    const tabs = [];
-    if (j.can.punch) tabs.push(['punches', 'Location', j.punches.length]);
-    if (j.can.missed) tabs.push(['missed', 'Punch-out', j.missed.length]);
-    if (j.can.fines) tabs.push(['fines', 'Fines', j.fines.length]);
-    if (!tabs.length) return go('#/home');
-    if (!tabs.some(t => t[0] === S.apTab)) S.apTab = tabs[0][0];
-    const k = S.apTab;
-    let b = '<div class="tabs">' + tabs.map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === k ? 'on' : '') + '">' + t[1] + (t[2] ? ' (' + t[2] + ')' : '') + '</button>').join('') + '</div>';
-    const nd = s => { const p = s.split('-').map(Number); return p[2] + ' ' + new Date(p[0], p[1] - 1, p[2]).toLocaleString('en-IN', { month: 'short' }); };
-    if (k === 'punches') {
-      b += j.punches.length ? j.punches.map(p => '<div class="card" data-id="' + esc(p.id) + '"><div class="trow"><b>' + esc(p.name) + '</b><span class="muted">' + nd(p.date) + '</span></div>' +
-        '<div>' + esc(p.label) + ' at <b>' + esc(p.time) + '</b></div><div class="muted">⚠ ' + (p.locName ? esc(p.distance) + ' m from ' + esc(p.locName) : 'No location assigned') + ' · GPS ±' + esc(p.acc) + ' m · <a href="https://maps.google.com/?q=' + esc(p.lat) + ',' + esc(p.lng) + '" target="_blank">Open map</a></div>' +
-        '<div class="selfie" data-p="' + esc(p.id) + '">' + (p.hasPhoto ? 'Loading photo…' : '') + '</div>' +
-        '<div class="row2"><button class="btn warn rej">Reject</button><button class="btn ok">Approve</button></div></div>').join('')
-        : '<div class="card muted center">No punches waiting for approval.</div>';
-    } else if (k === 'missed') {
-      b += j.missed.length ? j.missed.map(m => '<div class="card" data-u="' + esc(m.userId) + '" data-d="' + m.date + '"><div class="trow"><b>' + esc(m.name) + '</b><span class="muted">' + nd(m.date) + '</span></div>' +
-        '<div class="muted">Punched in ' + esc(m.punchIn) + ' · no punch-out (now Half Day)</div>' +
-        '<label class="f" style="margin-top:8px"><span>Punch-out time (optional)</span><input type="time" class="ot" value="' + esc(m.shift) + '"></label>' +
-        '<div class="row2"><button class="btn ghost useT">Save with time</button><button class="btn ghost hd">Keep Half Day</button></div><div class="gap"></div><button class="btn mk">Mark Present</button></div>').join('')
-        : '<div class="card muted center">No missed punch-outs.</div>';
-    } else {
-      const acts = [['1', '1.0x salary'], ['1.5', '1.5x salary'], ['2', '2.0x salary'], ['custom', 'Custom multiple'], ['fixed', 'Fixed amount'], ['half', 'Half day amount'], ['full', 'Full day amount'], ['pardon', 'Pardon']];
-      b += j.fines.length ? j.fines.map(x => '<div class="card fine" data-id="' + esc(x.id) + '"><div class="trow"><b>' + esc(x.name) + '</b><span class="muted">' + nd(x.date) + '</span></div>' +
-        '<div><b>' + esc(x.label) + '</b> · actual ' + hrs(x.actualMin) + '</div>' +
-        '<div class="row2" style="margin-top:8px"><label class="f"><span>Fine minutes</span><input type="number" class="fm" min="0" value="' + x.fineMin + '"></label>' +
-        '<label class="f"><span>Action</span><select class="fa">' + acts.map(a => '<option value="' + a[0] + '">' + a[1] + '</option>').join('') + '</select></label></div>' +
-        '<label class="f hidden fmult"><span>Multiple</span><input type="number" class="fmv" step="0.1" min="0" value="1"></label>' +
-        '<label class="f hidden ffix"><span>Amount (₹)</span><input type="number" class="ffv" min="0" value="0"></label>' +
-        '<div class="trow"><span>Total</span><b class="ftot">₹0</b></div>' +
-        '<label class="chk"><input type="checkbox" class="fn"> Send WhatsApp to staff</label>' +
-        '<button class="btn fap">Apply</button></div>').join('')
-        : '<div class="card muted center">No fines waiting.</div>';
-    }
-    page('Approvals', b, { firmSel: true, back: true });
-    $$('.tabs button').forEach(t => t.onclick = () => { S.apTab = t.dataset.t; renderApprovals().catch(e => toast(e.message, true)); });
-    const reload = () => renderApprovals().catch(e => toast(e.message, true));
-    if (k === 'punches') {
-      $$('.selfie[data-p]').forEach(el => {
-        const p = j.punches.find(x => x.id === el.dataset.p);
-        if (p && p.hasPhoto) api('getPhoto', { punchId: p.id }, true).then(r => { el.innerHTML = '<img src="' + r.photo + '">'; }).catch(() => { el.textContent = 'Photo not available'; });
-      });
-      $$('.card[data-id]').forEach(c => {
-        const go2 = approve => async () => { try { await api('reviewPunch', { id: c.dataset.id, approve: approve }); toast(approve ? 'Approved' : 'Rejected'); reload(); } catch (e) { toast(e.message, true); } };
-        $('.ok', c).onclick = go2(true); $('.rej', c).onclick = go2(false);
-      });
-    } else if (k === 'missed') {
-      $$('.card[data-u]').forEach(c => {
-        const send = data => async () => { try { await api('resolveMissed', Object.assign({ userId: c.dataset.u, date: c.dataset.d }, data)); toast('Saved'); reload(); } catch (e) { toast(e.message, true); } };
-        $('.mk', c).onclick = send({ status: 'P' });
-        $('.hd', c).onclick = send({ status: 'HD' });
-        $('.useT', c).onclick = () => { const t = $('.ot', c).value; if (!t) return toast('Enter the punch-out time', true); send({ outTime: t })(); };
-      });
-    } else {
-      $$('.card.fine').forEach(c => {
-        const x = j.fines.find(y => y.id === c.dataset.id);
-        const calc = () => {
-          const a = $('.fa', c).value, m = Number($('.fm', c).value) || 0;
-          $('.fmult', c).classList.toggle('hidden', a !== 'custom');
-          $('.ffix', c).classList.toggle('hidden', a !== 'fixed');
-          let t = 0;
-          if (a === 'fixed') t = Number($('.ffv', c).value) || 0;
-          else if (a === 'half') t = x.daily / 2; else if (a === 'full') t = x.daily; else if (a === 'pardon') t = 0;
-          else t = x.hourly * m / 60 * (a === 'custom' ? Number($('.fmv', c).value) || 0 : Number(a));
-          $('.ftot', c).textContent = '₹' + (Math.round(t * 100) / 100);
-          $('.fap', c).textContent = a === 'pardon' ? 'Pardon' : 'Apply';
-        };
-        $$('input,select', c).forEach(i => i.addEventListener('input', calc));
-        calc();
-        $('.fap', c).onclick = async () => {
-          try {
-            await api('applyFine', { id: x.id, fineAction: $('.fa', c).value, fineMin: $('.fm', c).value, multiple: $('.fmv', c).value, amount: $('.ffv', c).value, notify: $('.fn', c).checked });
-            toast('Saved'); reload();
-          } catch (e) { toast(e.message, true); }
-        };
-      });
-    }
-  }
-
   // ================= LOCATIONS =================
   async function renderLocations() {
     if (!isAdmin()) return go('#/home');
@@ -909,55 +709,6 @@
     modal('<h3>' + esc(title) + '</h3><p class="muted">' + esc(text) + '</p><button class="btn" id="cfY">' + esc(btn) + '</button><div class="gap"></div><button class="btn ghost" id="cfN">Cancel</button>');
     on('cfN', closeModal);
     on('cfY', async () => { try { await fn(); closeModal(); } catch (e) { toast(e.message, true); } });
-  }
-
-  async function renderPay(userId) {
-    const j = await api('salaryOverview', { userId: userId || S.me.id });
-    const own = j.user.id === S.me.id;
-    const fys = {};
-    j.months.forEach(m => { const p = m.month.split('-').map(Number); const fy = p[1] >= 4 ? p[0] : p[0] - 1; (fys[fy] = fys[fy] || []).push(m); });
-    const fyKeys = Object.keys(fys).sort().reverse();
-    if (!S.payFy || !fys[S.payFy]) S.payFy = fyKeys[0];
-    let b = '<div class="card"><div class="trow"><b>' + esc(j.user.name) + '</b><span class="muted">' + esc(j.user.payType) + ' ₹' + Number(j.user.salary).toLocaleString('en-IN') + '</span></div>' +
-      '<div class="tgrid"><div><small>' + (j.balance >= 0 ? 'Pending to pay' : 'Staff owes') + '</small><b>' + balTxt(j.balance) + '</b></div><div><small>Advance due</small><b>' + rs(j.advanceOut) + '</b></div><div><small>Loan due</small><b>' + rs(j.loanOut) + '</b></div></div></div>';
-    if (j.canAdd) b += '<div class="acts">' + [['payment', '💵 Payment'], ['advance', '➕ Advance'], ['adv_rec', '↩ Recover advance'], ['bonus', '🎁 Bonus'], ['deduction', '➖ Deduction'], ['loan', '🏦 Loan']]
-      .map(a => '<button class="btn ghost sm" data-a="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>';
-    if (j.loans.length) b += '<div class="sec">Loans</div>' + j.loans.map(l => '<div class="card loan"><div class="trow"><b>' + rs(l.amount) + '</b><span class="muted">' + esc(l.date) + '</span></div><div class="muted">EMI ' + rs(l.emi) + ' from ' + monName(l.startMonth) + ' · Outstanding <b>' + rs(l.outstanding) + '</b>' + (l.note ? ' · ' + esc(l.note) : '') + '</div>' +
-      (j.canAdd ? '<div class="row2" style="margin-top:6px"><button class="link emiC" data-l="' + esc(l.id) + '">Change this month\'s EMI</button><button class="link delL" data-l="' + esc(l.id) + '" style="color:var(--ab)">Delete loan</button></div>' : '') + '</div>').join('');
-    if (fyKeys.length > 1) b += '<div class="tabs">' + fyKeys.map(k => '<button data-fy="' + k + '" class="' + (k === S.payFy ? 'on' : '') + '">FY ' + k + '-' + String(Number(k) + 1).slice(2) + '</button>').join('') + '</div>';
-    else b += '<div class="sec">Salary overview' + (fyKeys.length ? ' · FY ' + fyKeys[0] + '-' + String(Number(fyKeys[0]) + 1).slice(2) : '') + '</div>';
-    b += (fys[S.payFy] || []).map(m => monthCard(m, j)).join('') || '<div class="card muted center">No salary yet.</div>';
-    page(own ? 'My Salary' : 'Salary', b, { back: true });
-    $$('.tabs button').forEach(t => t.onclick = () => { S.payFy = t.dataset.fy; renderPay(userId).catch(e => toast(e.message, true)); });
-    $$('.acts button').forEach(x => x.onclick = () => x.dataset.a === 'loan' ? loanForm(j) : entryForm(j, x.dataset.a));
-    $$('.slipB').forEach(x => x.onclick = () => go('#/slip/' + j.user.id + '/' + x.dataset.m));
-    $$('.mhead').forEach(x => x.onclick = () => x.parentNode.classList.toggle('open'));
-    $$('.delE').forEach(x => x.onclick = () => confirmBox('Delete this entry?', x.dataset.t, 'Delete', async () => { await api('deleteEntry', { id: x.dataset.e }); toast('Deleted'); renderPay(userId); }));
-    $$('.delL').forEach(x => x.onclick = () => confirmBox('Delete this loan?', 'The loan and its EMI changes will be removed.', 'Delete', async () => { await api('deleteLoan', { id: x.dataset.l }); toast('Deleted'); renderPay(userId); }));
-    $$('.emiC').forEach(x => x.onclick = () => entryForm(j, 'loan_emi', x.dataset.l));
-    const reload = () => renderPay(userId).catch(e => toast(e.message, true));
-    S._payReload = reload;
-  }
-
-  function monthCard(m, j) {
-    const d = m.days;
-    const rows = [['Earned (' + m.payable + ' days)', m.earned]];
-    if (m.bonus) rows.push(['Bonus / additions', m.bonus]);
-    if (m.fines) rows.push(['Fines (' + m.fineCount + ')', -m.fines]);
-    if (m.advRec) rows.push(['Advance recovery', -m.advRec]);
-    if (m.emi) rows.push(['Loan EMI', -m.emi]);
-    if (m.otherDed) rows.push(['Other deductions', -m.otherDed]);
-    const cur = m.month === j.today.slice(0, 7);
-    return '<div class="card mcard' + (cur ? ' open' : '') + '"><div class="mhead"><div><b>' + monName(m.month) + '</b>' + (m.locked ? ' <span class="badge admin">🔒</span>' : '') + (cur ? ' <span class="badge">So far</span>' : '') +
-      '<small>Payable days ' + m.payable + ' · Net ' + rs(m.net) + '</small></div><div class="amt">' + balTxt(m.closing) + '<small>Balance</small></div></div>' +
-      '<div class="mbody"><div class="muted" style="margin-bottom:6px">P ' + d.P + ' · HD ' + d.HD + ' · AB ' + d.AB + ' · PL ' + d.PL + ' · WO ' + d.WO + (d.WOu ? ' (+' + d.WOu + ' unpaid)' : '') + ' · ' + esc(m.basis) + '</div>' +
-      '<table class="tbl">' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + rs(r[1]) + '</td></tr>').join('') +
-      '<tr class="tot"><td>Net payable</td><td>' + rs(m.net) + '</td></tr><tr><td>Previous balance</td><td>' + rs(m.opening) + '</td></tr><tr><td>Paid this month</td><td>' + rs(-m.payments) + '</td></tr>' +
-      '<tr class="tot"><td>Closing balance</td><td>' + rs(m.closing) + '</td></tr></table>' +
-      (m.advGiven ? '<div class="muted">Advance given this month: ' + rs(m.advGiven) + '</div>' : '') +
-      (m.entries && m.entries.length ? '<div class="sec" style="margin-top:10px">Entries</div>' + m.entries.map(e => '<div class="entry"><div><b>' + esc(e.label) + '</b> ' + rs(e.amount) + (e.mode ? ' · ' + e.mode.toUpperCase() : '') +
-        '<small>' + esc(e.date) + (e.note ? ' · ' + esc(e.note) : '') + ' · by ' + esc(e.by) + '</small></div>' + (j.canAdd && !m.locked ? '<button class="link delE" data-e="' + esc(e.id) + '" data-t="' + esc(e.label + ' ' + rs(e.amount) + ' on ' + e.date) + '">✕</button>' : '') + '</div>').join('') : '') +
-      '<button class="btn ghost sm slipB" data-m="' + m.month + '" style="margin-top:10px">🧾 Salary slip</button></div></div>';
   }
 
   function entryForm(j, type, loanId) {
@@ -1117,21 +868,641 @@
     });
   }
 
-  // ================= ACCOUNT =================
+  // ================= UI v2: icons & layout =================
+  const IC = {
+    home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    att: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/>',
+    pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    check: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    report: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    card: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+    face: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>',
+    firm: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+    useradd: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+    dl: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    down: '<polyline points="6 9 12 15 18 9"/>', up: '<polyline points="18 15 12 9 6 15"/>',
+    left: '<polyline points="15 18 9 12 15 6"/>', right: '<polyline points="9 18 15 12 9 6"/>',
+    back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+    key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M11.4 11.6L21 2"/><path d="M16 7l3 3"/><path d="M19 4l2 2"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+    inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>',
+    bank: '<line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+    phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>'
+  };
+  function ic(n, s) { return '<svg class="ic" viewBox="0 0 24 24"' + (s ? ' style="width:' + s + 'px;height:' + s + 'px"' : '') + '>' + (IC[n] || '') + '</svg>'; }
+  function avatar(name, thumb, cls) { return '<div class="av ' + (cls || '') + '"' + (thumb ? ' style="background-image:url(' + thumb + ')"' : '') + '>' + (thumb ? '' : esc(initials(name))) + '</div>'; }
+  function emptyState(t) { return '<div class="empty"><div class="ei">' + ic('inbox') + '</div>' + esc(t) + '</div>'; }
+  function isStaffOnly() { return S.me.role === 'staff'; }
+  function amt(x) { x = Number(x) || 0; return (x < 0 ? '(-) ₹' : '₹') + Math.abs(x).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+  function t12(hm) { if (!hm) return 'N/A'; const p = hm.split(':').map(Number); return ((p[0] % 12) || 12) + ':' + pad(p[1]) + ' ' + (p[0] < 12 ? 'am' : 'pm'); }
+
+  function page(title, body, opts) {
+    opts = opts || {};
+    const firms = firmList();
+    const sel = ''; // business is switched from the Home header (like PagarBook)
+    app.innerHTML =
+      '<div class="top' + (opts.center ? ' center' : '') + '">' + (opts.back ? '<button class="back" id="backBtn">' + ic('back') + '</button>' : '') + '<h1>' + esc(title) + '</h1>' + sel + (opts.right || '') + '</div>' +
+      '<div class="wrap">' + body + '</div>' + (opts.noNav ? '' : nav());
+    if ($('#backBtn')) $('#backBtn').onclick = () => history.length > 1 ? history.back() : go('#/home');
+    if ($('#firmSel')) $('#firmSel').onchange = e => { S.firm = e.target.value; ls('sb_firm', S.firm); route(); };
+  }
+
+  function nav() {
+    const h = location.hash || '#/home';
+    const items = [['#/home', 'home', 'Home']];
+    if (isStaffOnly()) { if (S.me.onPayroll) items.push(['#/my', 'att', 'Attendance']); }
+    else if (curFirm() && hasPerm('att_view')) items.push(['#/attendance', 'att', 'Attendance']);
+    else if (S.me.onPayroll) items.push(['#/my', 'att', 'Attendance']);
+    if (isAdmin()) items.push(['#/locations', 'pin', 'Geo']);
+    items.push(['#/account', 'gear', 'Settings']);
+    return '<nav class="nav">' + items.map(i => '<a href="' + i[0] + '" class="' + (h.indexOf(i[0]) === 0 ? 'on' : '') + '">' + ic(i[1]) + i[2] + '</a>').join('') + '</nav>';
+  }
+
+  function ddMenu(anchor, items) {
+    const old = $('.ddmenu'); if (old) old.remove();
+    const r = anchor.getBoundingClientRect();
+    const m = document.createElement('div'); m.className = 'ddmenu';
+    m.innerHTML = items.map((it, i) => '<button data-i="' + i + '">' + esc(it[0]) + '</button>').join('');
+    document.body.appendChild(m);
+    m.style.top = Math.min(r.bottom + 6, window.innerHeight - m.offsetHeight - 10) + 'px';
+    m.style.left = Math.max(10, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 10)) + 'px';
+    const close = () => { m.remove(); document.removeEventListener('click', outside, true); };
+    const outside = e => { if (!m.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('click', outside, true), 0);
+    $$('button', m).forEach(b => b.onclick = () => { close(); items[Number(b.dataset.i)][1](); });
+  }
+
+  function firmPicker() {
+    const firms = firmList();
+    if (firms.length < 2) return;
+    modal('<h3>Select business</h3><div class="gap"></div><div class="menu">' + firms.map(f => '<button data-f="' + esc(f.id) + '"><i>' + ic('firm') + '</i><span>' + esc(f.name) + '</span>' + (f.id === (curFirm() || {}).id ? '<b class="green">✓</b>' : '') + '</button>').join('') + '</div>');
+    $$('#modalBody [data-f]').forEach(b => b.onclick = () => { S.firm = b.dataset.f; ls('sb_firm', S.firm); closeModal(); route(); });
+  }
+
+  // ================= HOME =================
+  async function renderHome() {
+    const f = curFirm();
+    const admin = !isStaffOnly();
+    let body = '';
+    if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"><div class="card muted center">Loading today…</div></div>';
+    if (!firmList().length && S.me.role === 'mainadmin') body += '<div class="info">Start by creating your first business under Settings → Firms.</div>';
+    if (admin && f && hasPerm('att_view')) body += '<div class="banner" id="bnr"><div class="bt"><span>Today · ' + niceDate(todayStr()) + '</span><span>' + ic('right', 18) + '</span></div><div class="bn"><div><small>Present</small><b id="bP">–</b></div><div><small>Absent</small><b id="bA">–</b></div><div><small>Not marked</small><b id="bN">–</b></div></div></div>';
+    const tiles = [];
+    const approver = f && (hasPerm('punch_approve') || hasPerm('fine_approve') || hasPerm('att_mark'));
+    if (admin) {
+      if (f && (hasPerm('staff_view') || hasPerm('pay_view'))) tiles.push(['#/staff', 'users', 'Staff List']);
+      if (f && hasPerm('att_view')) tiles.push(['#/attendance', 'att', 'Attendance']);
+      if (isAdmin()) tiles.push(['#/locations', 'pin', 'Geo']);
+      if (approver) tiles.push(['#/approvals', 'check', 'My Approvals']);
+      if (f && (hasPerm('att_view') || hasPerm('pay_view'))) tiles.push(['#/reports', 'report', 'Reports']);
+      if (f && hasPerm('pay_view')) tiles.push(['#/paylog', 'book', 'Payment Log']);
+      if (hasPerm('kiosk')) tiles.push(['#/kiosks', 'face', 'Face Kiosk']);
+      if (S.me.role === 'mainadmin') tiles.push(['#/firms', 'firm', 'Firms']);
+      if (isAdmin()) tiles.push(['#/team', 'shield', 'Managers & Admins']);
+    }
+    if (S.me.onPayroll) tiles.push(['#/my', 'cal', 'My Attendance']);
+    if (S.me.salaryView) tiles.push(['#/staff/' + S.me.id, 'wallet', 'My Salary']);
+    if (!admin) tiles.push(['#/account', 'gear', 'Settings']);
+    body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + ic(t[1], 26) + '</span><span>' + t[2] + '</span>' + (t[0] === '#/approvals' ? '<em class="cnt hidden" id="apCnt"></em>' : '') + '</button>').join('') + '</div>';
+    if (admin && f) {
+      const qa = [];
+      if (hasPerm('staff_add') || isAdmin()) qa.push(['addstaff', 'useradd', 'Add Staff']);
+      if (hasPerm('pay_add')) qa.push(['#/bulkpay', 'send', 'Bulk Payment']);
+      if (isAdmin() && hasPerm('pay_view')) qa.push(['#/salary', 'lock', 'Month Lock']);
+      if (isAdmin()) qa.push(['#/opening', 'layers', 'Opening Balance']);
+      if (qa.length) body += '<div class="qa-title">Quick Actions</div><div class="qa">' + qa.map(q => '<button data-q="' + q[0] + '"><i>' + ic(q[1]) + '</i>' + q[2] + '</button>').join('') + '</div>';
+    }
+    body += '<div class="credit">Developed by : Nikhil</div>';
+    if (S.me.selfie) body += '<div style="height:70px"></div><div class="punchbar" id="punchBar"></div>';
+    app.innerHTML = '<div class="home-head"><div class="bld">' + ic('firm') + '</div><div class="ttl" id="fp"><b>' + esc(f ? f.name : (S.me.firmName || 'StaffBook')) + (firmList().length > 1 ? ' ' + ic('down', 18) : '') + '</b><small>Hello, ' + esc(S.me.name) + '</small></div><button class="me" id="meB">' + esc(initials(S.me.name)) + '</button></div>' +
+      '<div class="wrap">' + body + '</div>' + nav();
+    on('fp', firmPicker);
+    on('meB', () => go('#/account'));
+    on('bnr', () => go('#/attendance'));
+    $$('.tile[data-h]').forEach(b => b.onclick = () => go(b.dataset.h));
+    $$('.qa [data-q]').forEach(b => b.onclick = () => b.dataset.q === 'addstaff' ? go('#/user/new/staff') : go(b.dataset.q));
+    if (approver) api('listApprovals', { firmId: f.id }, true).then(j => { const c = $('#apCnt'); if (c && j.count) { c.textContent = j.count; c.classList.remove('hidden'); } }).catch(() => { });
+    if (admin && f && hasPerm('att_view')) api('getAttendance', { firmId: f.id, date: todayStr() }, true).then(j => {
+      const c = { P: 0, AB: 0, N: 0 };
+      j.list.forEach(s => { if (s.status === 'P' || (!s.status && s.punchIn)) c.P++; else if (s.status === 'AB') c.AB++; else if (!s.status && !s.weekOffDay) c.N++; });
+      if ($('#bP')) { $('#bP').textContent = c.P; $('#bA').textContent = c.AB; $('#bN').textContent = c.N; }
+    }).catch(() => { });
+    if (S.me.selfie) { loadToday(); pushCard(); }
+  }
+
+  // ================= STAFF LIST =================
+  async function renderStaffList() {
+    const f = curFirm();
+    if (!f) return go('#/home');
+    const j = await api('staffList', { firmId: f.id });
+    S.staffCache = j.list;
+    const groups = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' };
+    let b = '';
+    if (j.showPay) b += '<div class="pend"><div class="pt"><div><small>Total Pending</small><b>' + amt(j.total) + '</b></div><button id="rep">Report ' + ic('down', 16) + '</button></div>' +
+      '<div class="pb"><button id="plog">Payment Log</button><button id="bulk">Bulk Payment</button></div></div>';
+    if (j.canAdd) b += '<button class="btn big" id="addS">' + ic('useradd') + ' Add Staff</button><div class="gap"></div>';
+    b += '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search Staff"><button class="fb" id="flt">' + ic('filter', 18) + '</button></div>';
+    Object.keys(groups).forEach(g => {
+      const L = j.list.filter(s => (s.payType || 'monthly') === g);
+      if (!L.length) return;
+      b += '<div class="grp">' + groups[g] + ' (' + L.length + ')</div>' + L.map(s => '<div class="li" data-id="' + esc(s.id) + '" data-n="' + esc((s.name + ' ' + s.mobile).toLowerCase()) + '" data-t="' + esc(s.today) + '">' + avatar(s.name, s.thumb) +
+        '<div class="t"><b>' + esc(s.name) + (s.active ? '' : ' <span class="badge off">Inactive</span>') + '</b><small>' + esc(s.today) + '</small></div>' +
+        (j.showPay ? '<div class="amt"><span class="' + (s.balance >= 0 ? 'red' : 'green') + '">' + amt(s.balance) + '</span><small>' + (s.balance >= 0 ? 'Pending' : 'Advance') + '</small></div>' : '') + '</div>').join('');
+    });
+    if (!j.list.length) b += emptyState('No staff added yet');
+    page(f.name, b, { back: true, firmSel: true });
+    const filt = { q: '', t: '' };
+    const apply = () => $$('.li').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(filt.q) < 0 || (filt.t && c.dataset.t !== filt.t)));
+    $('#q').oninput = e => { filt.q = e.target.value.toLowerCase(); apply(); };
+    on('flt', () => ddMenu($('#flt'), [['All staff', () => { filt.t = ''; apply(); }], ['Present', () => { filt.t = 'Present'; apply(); }], ['Not Marked', () => { filt.t = 'Not Marked'; apply(); }], ['Absent', () => { filt.t = 'Absent'; apply(); }], ['Half Day', () => { filt.t = 'Half Day'; apply(); }], ['Weekly Off', () => { filt.t = 'Weekly Off'; apply(); }]]));
+    $$('.li').forEach(li => li.onclick = () => go('#/staff/' + li.dataset.id));
+    on('addS', () => go('#/user/new/staff'));
+    on('plog', () => go('#/paylog'));
+    on('bulk', () => go('#/bulkpay'));
+    on('rep', () => go('#/reports'));
+  }
+
+  // ================= STAFF PROFILE + SALARY OVERVIEW =================
+  async function renderProfile(userId) {
+    const own = userId === S.me.id;
+    let j = null;
+    const canPay = own ? S.me.salaryView : hasPerm('pay_view');
+    if (canPay) { j = await api('salaryOverview', { userId: userId }); S.payCache = j; }
+    let u = j ? j.user : null;
+    if (!u) { const g = await api('getUser', { id: userId }); u = { id: userId, name: g.user.name, mobile: g.user.mobile, payType: g.user.payType, salary: g.user.salary }; }
+    const tiles = [['att', 'att', 'Attendance'], ['loans', 'bank', 'Loans'], ['slips', 'report', 'Salary Slips'], ['adv', 'wallet', 'Advances']].filter(t => t[0] === 'att' || canPay);
+    let b = '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || '') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
+    b += '<div class="ptiles">' + tiles.map(t => '<button data-t="' + t[0] + '"><i>' + ic(t[1]) + '</i>' + t[2] + '</button>').join('') + '</div>';
+    if (j) {
+      b += '<div class="sohead"><b>Salary Overview</b>' + (j.canAdd ? '<button id="actB">··· Actions</button>' : '') + '</div>';
+      const fys = {};
+      j.months.forEach(m => { const p = m.month.split('-').map(Number); const fy = p[1] >= 4 ? p[0] : p[0] - 1; (fys[fy] = fys[fy] || []).push(m); });
+      const keys = Object.keys(fys).map(Number).sort();
+      if (!S.payFy || !fys[S.payFy] || S.payFyUser !== userId) { S.payFy = keys[keys.length - 1]; S.payFyUser = userId; }
+      if (keys.length) b += '<div class="fysel"><button id="fyP"' + (S.payFy <= keys[0] ? ' disabled' : '') + '>' + ic('left') + '</button><span>FY ' + S.payFy + '-' + String(S.payFy + 1).slice(2) + '</span><button id="fyN"' + (S.payFy >= keys[keys.length - 1] ? ' disabled' : '') + '>' + ic('right') + '</button></div>';
+      const all = j.months.slice().reverse(); // oldest → newest, for previous-month labels
+      b += (fys[S.payFy] || []).map((m, i) => monthAcc(m, j, all, i === 0)).join('') || emptyState('No salary yet');
+    }
+    page(u.name, b, { back: true, center: true, right: (!own && (isAdmin() || hasPerm('staff_edit'))) ? '<button class="tl" id="edB">Edit</button>' : '' });
+    on('edB', () => go('#/user/' + userId));
+    $$('.ptiles button').forEach(x => x.onclick = () => {
+      const t = x.dataset.t;
+      if (t === 'att') go(own ? '#/my' : '#/satt/' + userId);
+      if (t === 'loans') go('#/loans/' + userId);
+      if (t === 'slips') go('#/slips/' + userId);
+      if (t === 'adv') go('#/adv/' + userId);
+    });
+    if (!j) return;
+    S._payReload = () => renderProfile(userId).catch(e => toast(e.message, true));
+    on('fyP', () => { S.payFy--; renderProfile(userId); });
+    on('fyN', () => { S.payFy++; renderProfile(userId); });
+    on('actB', () => ddMenu($('#actB'), [['Add Payment', () => entryForm(j, 'payment')], ['Give Advance', () => entryForm(j, 'advance')], ['Recover Advance', () => entryForm(j, 'adv_rec')],
+      ['Add Bonus / Addition', () => entryForm(j, 'bonus')], ['Add Deduction', () => entryForm(j, 'deduction')], ['Give Loan', () => loanForm(j)]]));
+    $$('.macc .mh').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
+    $$('.lrow .lh').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
+    $$('[data-vd]').forEach(a => a.onclick = () => go('#/mdet/' + userId + '/' + a.dataset.vd));
+    $$('[data-es]').forEach(a => a.onclick = () => go('#/user/' + userId));
+  }
+
+  function monthAcc(m, j, all, open) {
+    const p = m.month.split('-').map(Number);
+    const dim = new Date(p[0], p[1], 0).getDate();
+    const cur = m.month === j.today.slice(0, 7);
+    const lastDay = cur ? Number(j.today.slice(8)) : dim;
+    const mon = MN[p[1] - 1];
+    const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
+    const earnRows = [['Salary (' + m.payable + ' payable days)', m.earned]]; if (m.bonus) earnRows.push(['Bonus / additions', m.bonus]);
+    const dedRows = []; if (m.fines) dedRows.push(['Fines', m.fines]); if (m.advRec) dedRows.push(['Advance recovery', m.advRec]); if (m.emi) dedRows.push(['Loan EMI', m.emi]); if (m.otherDed) dedRows.push(['Other deductions', m.otherDed]);
+    const row = (label, v, det) => '<div class="lrow"><div class="lh"><span>' + esc(label) + '</span><span>' + amt(v) + (det ? ic('down') : '') + '</span></div>' + (det ? '<div class="ld">' + det.map(d => '<div><span>' + esc(d[0]) + '</span><span>' + amt(d[1]) + '</span></div>').join('') + '</div>' : '') + '</div>';
+    return '<div class="macc' + (open ? ' open' : '') + '"><div class="mh"><b>' + monName(m.month) + (m.locked ? ' 🔒' : '') + '</b><span>' + (open ? '' : amt(m.closing)) + ic(open ? 'up' : 'down', 18) + '</span></div><div class="mb">' +
+      '<div class="kv4"><div><small>Due Amount</small><b>' + amt(m.closing) + '</b></div><div><small>Date</small><b>01 ' + mon + "' " + String(p[0]).slice(2) + ' - ' + pad(lastDay) + ' ' + mon + "' " + String(p[0]).slice(2) + '</b></div>' +
+      '<div><small>Payable Days</small><b>' + m.payable + '</b></div><div><a data-vd="' + m.month + '">View Details</a></div></div>' +
+      (j.canAdd ? '<a class="link" data-es="1" style="font-size:13px;padding:2px 0">Edit Salary</a>' : '') +
+      row('Earnings', r2(m.earned + m.bonus), earnRows) + row('Deductions', m.deductions, dedRows.length ? dedRows : null) +
+      row('Net Payable Amount', m.net) + row('Payments', m.payments) + row(monName(prevM) + ' Closing Balance', m.opening) +
+      '</div></div>';
+  }
+  function r2(x) { return Math.round((Number(x) || 0) * 100) / 100; }
+
+  function findMonth(userId, month) {
+    const j = S.payCache;
+    if (!j || j.user.id !== userId) return null;
+    return j.months.find(m => m.month === month);
+  }
+
+  async function renderMonthDetail(userId, month) {
+    if (!findMonth(userId, month)) { S.payCache = await api('salaryOverview', { userId: userId }); }
+    const j = S.payCache, m = findMonth(userId, month);
+    if (!m) return go('#/staff/' + userId);
+    if (!S.mdTab) S.mdTab = 'Earnings';
+    const p = month.split('-').map(Number);
+    const fmtD = d => { const q = d.split('-').map(Number); return q[2] + ' ' + MN[q[1] - 1] + ', ' + q[0]; };
+    let items = [];
+    if (S.mdTab === 'Earnings') {
+      items.push({ date: month + '-' + pad(new Date(p[0], p[1], 0).getDate()), type: 'Salary (' + m.payable + ' payable days)', amount: m.earned, note: m.basis });
+      (m.entries || []).filter(e => e.type === 'bonus' || (e.type === 'opening')).forEach(e => items.push({ date: e.date, type: e.label, amount: e.amount, note: e.note, by: e.by, id: e.id }));
+    } else if (S.mdTab === 'Deductions') {
+      (m.fineList || []).forEach(x => items.push({ date: x.date, type: x.label, amount: x.amount, by: x.by }));
+      (m.entries || []).filter(e => ['deduction', 'adv_rec', 'loan_emi'].indexOf(e.type) >= 0).forEach(e => items.push({ date: e.date, type: e.label, amount: e.amount, note: e.note, by: e.by, id: e.id }));
+      (m.emis || []).filter(e => !e.changed && !(m.entries || []).some(x => x.type === 'loan_emi' && x.loanId === e.loanId)).forEach(e => items.push({ date: month + '-01', type: 'Loan EMI (auto)', amount: e.amount }));
+      if (!m.earned && !items.length) items = [];
+    } else {
+      (m.entries || []).filter(e => e.type === 'payment' || e.type === 'advance').forEach(e => items.push({ date: e.date, type: e.label + (e.mode ? ' · ' + e.mode.toUpperCase() : ''), amount: e.amount, note: e.note, by: e.by, id: e.id }));
+    }
+    items.sort((x, y) => x.date < y.date ? -1 : 1);
+    let b = '<div class="tabs">' + ['Earnings', 'Deductions', 'Payments'].map(t => '<button data-t="' + t + '" class="' + (t === S.mdTab ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+    b += items.length ? items.map(x => '<div class="rec"><div class="rt"><span>Date Created: <b>' + fmtD(x.date) + '</b></span>' + (x.note || x.by ? ic('down', 18) : '') + '</div>' +
+      '<div class="kv4"><div><small>Action Type</small><b>' + esc(x.type) + '</b></div><div><small>Amount</small><b>' + amt(x.amount) + '</b></div></div>' +
+      ((x.note || x.by) ? '<div class="muted hidden xd" style="margin-top:8px">' + esc(x.note || '') + (x.by ? (x.note ? ' · ' : '') + 'by ' + esc(x.by) : '') + '</div>' : '') +
+      (x.id && j.canAdd && !m.locked ? '<button class="link dl" data-e="' + esc(x.id) + '" style="color:var(--ab);font-size:13px;padding:6px 0 0">Delete</button>' : '') + '</div>').join('')
+      : emptyState('No ' + S.mdTab.replace(/s$/, '') + ' Records');
+    page(monName(month), b, { back: true, center: true, right: j.canAdd && !m.locked ? '<button class="ib" id="mm">' + ic('more') + '</button>' : '' });
+    $$('.tabs button').forEach(t => t.onclick = () => { S.mdTab = t.dataset.t; renderMonthDetail(userId, month); });
+    $$('.rec .rt').forEach(r => r.onclick = () => { const d = $('.xd', r.parentNode); if (d) d.classList.toggle('hidden'); });
+    S._payReload = async () => { S.payCache = await api('salaryOverview', { userId: userId }); renderMonthDetail(userId, month); };
+    $$('.dl').forEach(x => x.onclick = () => confirmBox('Delete this entry?', '', 'Delete', async () => { await api('deleteEntry', { id: x.dataset.e }); toast('Deleted'); S._payReload(); }));
+    on('mm', () => ddMenu($('#mm'), [['Add Payment', () => entryForm(j, 'payment')], ['Add Bonus / Addition', () => entryForm(j, 'bonus')], ['Add Deduction', () => entryForm(j, 'deduction')], ['Recover Advance', () => entryForm(j, 'adv_rec')]]));
+  }
+
+  async function renderLoans(userId) {
+    const j = await api('salaryOverview', { userId: userId }); S.payCache = j;
+    S._payReload = () => renderLoans(userId).catch(e => toast(e.message, true));
+    let b = '<div class="pend"><div class="pt"><div><small>Loan outstanding</small><b>' + amt(j.loanOut) + '</b></div>' + (j.canAdd ? '<button id="nl">+ Give Loan</button>' : '') + '</div></div>';
+    b += j.loans.length ? j.loans.map(l => '<div class="rec"><div class="rt"><span>Given: <b>' + esc(l.date) + '</b></span><span>' + (l.outstanding > 0 ? '<span class="badge manager">Running</span>' : '<span class="badge admin">Closed</span>') + '</span></div>' +
+      '<div class="kv4"><div><small>Loan amount</small><b>' + amt(l.amount) + '</b></div><div><small>Monthly EMI</small><b>' + amt(l.emi) + '</b></div><div><small>EMI from</small><b>' + monName(l.startMonth) + '</b></div><div><small>Outstanding</small><b class="red">' + amt(l.outstanding) + '</b></div></div>' +
+      (l.note ? '<div class="muted" style="margin-top:6px">' + esc(l.note) + '</div>' : '') +
+      (j.canAdd ? '<div class="row2" style="margin-top:8px"><button class="link emiC" data-l="' + esc(l.id) + '">Change a month\'s EMI</button><button class="link delL" data-l="' + esc(l.id) + '" style="color:var(--ab)">Delete loan</button></div>' : '') + '</div>').join('')
+      : emptyState('No loans');
+    page('Loans', b, { back: true, center: true });
+    on('nl', () => loanForm(j));
+    $$('.emiC').forEach(x => x.onclick = () => entryForm(j, 'loan_emi', x.dataset.l));
+    $$('.delL').forEach(x => x.onclick = () => confirmBox('Delete this loan?', 'The loan and its EMI changes will be removed.', 'Delete', async () => { await api('deleteLoan', { id: x.dataset.l }); toast('Deleted'); S._payReload(); }));
+  }
+
+  async function renderAdvances(userId) {
+    const j = await api('salaryOverview', { userId: userId }); S.payCache = j;
+    S._payReload = () => renderAdvances(userId).catch(e => toast(e.message, true));
+    const rows = [];
+    j.months.forEach(m => (m.entries || []).forEach(e => { if (e.type === 'advance' || e.type === 'adv_rec') rows.push(Object.assign({ month: m.month, locked: m.locked }, e)); }));
+    rows.sort((x, y) => x.date < y.date ? 1 : -1);
+    let b = '<div class="pend"><div class="pt"><div><small>Advance outstanding</small><b>' + amt(j.advanceOut) + '</b></div></div>' +
+      (j.canAdd ? '<div class="pb"><button id="ga">Give Advance</button><button id="ra">Recover Advance</button></div>' : '') + '</div>';
+    b += rows.length ? rows.map(e => '<div class="rec"><div class="rt"><span>Date: <b>' + esc(e.date) + '</b></span><span>' + (e.type === 'adv_rec' ? 'Salary of ' + monName(e.month) : (e.mode || '').toUpperCase()) + '</span></div>' +
+      '<div class="kv4"><div><small>Action Type</small><b>' + esc(e.label) + '</b></div><div><small>Amount</small><b class="' + (e.type === 'advance' ? 'red' : 'green') + '">' + amt(e.amount) + '</b></div></div>' + (e.note ? '<div class="muted" style="margin-top:6px">' + esc(e.note) + '</div>' : '') + '</div>').join('')
+      : emptyState('No advances');
+    page('Advances', b, { back: true, center: true });
+    on('ga', () => entryForm(j, 'advance'));
+    on('ra', () => entryForm(j, 'adv_rec'));
+  }
+
+  async function renderSlips(userId) {
+    const j = await api('salaryOverview', { userId: userId }); S.payCache = j;
+    let b = j.months.length ? j.months.map(m => '<div class="li" data-m="' + m.month + '"><div class="av">' + ic('report', 20) + '</div><div class="t"><b>' + monName(m.month, true) + '</b><small>' + (m.locked ? 'Final' : 'Provisional') + ' · Net ' + amt(m.net) + '</small></div>' + ic('right', 18) + '</div>').join('') : emptyState('No salary slips yet');
+    page('Salary Slips', b, { back: true, center: true });
+    $$('.li').forEach(li => li.onclick = () => go('#/slip/' + userId + '/' + li.dataset.m));
+  }
+
+  async function renderStaffAtt(userId) {
+    const now = todayStr().slice(0, 7);
+    if (!S.saMonth || S.saUser !== userId) { S.saMonth = now; S.saUser = userId; }
+    const j = await api('myMonth', { userId: userId, month: S.saMonth });
+    const g = await api('getUser', { id: userId }, true).catch(() => null);
+    const nm = g ? g.user.name : 'Attendance';
+    const cnt = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0 };
+    j.days.forEach(d => { if (cnt[d.status] !== undefined) cnt[d.status]++; });
+    const p = S.saMonth.split('-').map(Number);
+    const prevM = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1);
+    const nextM = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1);
+    let b = '<div class="datecard"><button id="pm">' + ic('left') + '</button><label>' + ic('cal', 18) + monName(S.saMonth, true) + '</label><button id="nmB"' + (S.saMonth >= now ? ' disabled' : '') + '>' + ic('right') + '</button></div>' +
+      '<div class="summary">' + [['Present', cnt.P, 'P'], ['Absent', cnt.AB, 'AB'], ['Half Day', cnt.HD, ''], ['Weekly Off', cnt.WO, ''], ['Leave', cnt.PL, ''], ['Fine', amt(j.fineTotal), '']].map(x => '<div><small>' + x[0] + '</small><b class="' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>';
+    b += '<div class="card" style="padding:4px 14px">' + (j.days.length ? j.days.map(d => {
+      const q = d.date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
+      return '<div class="dayrow" data-d="' + d.date + '"><div><b>' + q[2] + ' ' + MN[q[1] - 1] + '</b><small>' + DAYS[dt.getDay()] + '</small></div><div class="r"><span class="tag ' + d.status + '">' + (ST[d.status] || (d.weekOffDay ? 'Weekly Off' : 'Not marked')) + '</span><small>' + (d.punchIn ? t12(d.punchIn) + ' – ' + t12(d.punchOut) : '') + '</small></div><span class="chev">›</span></div>';
+    }).join('') : '<div class="muted center" style="padding:14px">No days</div>') + '</div>';
+    page(nm, b, { back: true, center: true });
+    on('pm', () => { S.saMonth = prevM; renderStaffAtt(userId); });
+    on('nmB', () => { if (nextM <= now) { S.saMonth = nextM; renderStaffAtt(userId); } });
+    $$('.dayrow').forEach(r => r.onclick = () => attSheet(userId, r.dataset.d, g ? g.user.firmId : '', () => renderStaffAtt(userId)));
+  }
+
+  // ================= ATTENDANCE (board) =================
+  async function renderAttendance() {
+    const f = curFirm();
+    if (!f) return go('#/home');
+    const today = todayStr();
+    if (!S.attDate || S.attDate > today) S.attDate = today;
+    const j = await api('getAttendance', { firmId: f.id, date: S.attDate });
+    S.attData = j;
+    const list = j.list;
+    const c = { P: 0, HD: 0, AB: 0, PL: 0, WO: 0, N: 0 };
+    list.forEach(s => { const st = s.status || (s.punchIn ? 'P' : ''); if (c[st] !== undefined) c[st]++; else if (!s.weekOffDay) c.N++; else c.WO++; });
+    const sm = j.summary || {};
+    const pend = sm.pending || 0;
+    let b = '<div class="datecard"><button id="prev">' + ic('left') + '</button><label>' + ic('cal', 18) + niceDate(S.attDate) + '<input type="date" id="dt" max="' + j.today + '" value="' + S.attDate + '"></label><button id="next"' + (S.attDate >= j.today ? ' disabled' : '') + '>' + ic('right') + '</button></div>' +
+      '<div class="sumhead"><span>Summary</span><button id="mi">More Info ' + ic('info', 16) + '</button></div>' +
+      '<div class="summary">' +
+      [['Present', c.P, 'P'], ['Absent', c.AB, 'AB'], ['Half Day', c.HD, ''], ['Leave', c.PL, ''], ['Fine', hrs(sm.fineMin || 0), ''], ['Weekly Off', c.WO, ''],
+        ['Punch In', (sm.punchIn || 0) + (pend ? ' (+' + pend + ')' : ''), ''], ['Punch Out', sm.punchOut || 0, ''], ['Not Marked', c.N, '']].map(x => '<div><small>' + x[0] + '</small><b class="' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>';
+    if (pend) b += '<div class="alertrow" id="rv">' + ic('alert', 18) + '<span>' + pend + ' Approval Pending' + (S.attDate === j.today ? ' for Today' : '') + '</span><em>Review</em></div>';
+    b += '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search staff"></div>';
+    const groups = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' };
+    const byType = {}; list.forEach(s => { const t = (S.staffType && S.staffType[s.id]) || 'monthly'; (byType[t] = byType[t] || []).push(s); });
+    if (!S.staffType) byType.monthly = list;
+    Object.keys(groups).forEach(g => { if (byType[g] && byType[g].length) b += '<div class="grp">' + groups[g] + ' (' + byType[g].length + ')</div>' + byType[g].map(s => staffCard(s, j.canMark)).join(''); });
+    if (!list.length) b += emptyState('No staff in this business yet');
+    page('Attendance', b, { firmSel: true, right: '<div class="icons"><button class="ib" id="dlR" title="Download">' + ic('dl') + '</button>' + (S.me.role === 'mainadmin' ? '<button class="ib" id="stR" title="Settings">' + ic('gear') + '</button>' : '') + '</div>' });
+    on('prev', () => { S.attDate = addDays(S.attDate, -1); renderAttendance().catch(e => toast(e.message, true)); });
+    on('next', () => { S.attDate = addDays(S.attDate, 1); renderAttendance().catch(e => toast(e.message, true)); });
+    $('#dt').onchange = e => { if (e.target.value) { S.attDate = e.target.value > j.today ? j.today : e.target.value; renderAttendance().catch(er => toast(er.message, true)); } };
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.staff').forEach(x => x.classList.toggle('hidden', x.dataset.n.indexOf(q) < 0)); };
+    on('rv', () => go('#/approvals'));
+    on('dlR', () => go('#/reports'));
+    on('stR', () => go('#/settings'));
+    on('mi', () => modal('<h3>Summary</h3><div class="gap"></div><div class="muted" style="font-size:14px;line-height:1.6">' +
+      '<b>Present / Half Day / Absent / Leave / Weekly Off</b> – today\'s marks (a punched-in person counts as Present until the day closes).<br><b>Fine</b> – total late, early-out and excess-break time not pardoned.<br><b>Punch In / Out</b> – staff who punched; (+N) = punches waiting for approval.<br><b>Not Marked</b> – no punch and no mark yet. At the nightly close they become Absent.</div><div class="gap"></div><button class="btn" id="cm">OK</button>') || on('cm', closeModal));
+    bindAttCards(list, j, f);
+    if (!S.staffType) api('staffList', { firmId: f.id }, true).then(x => { S.staffType = {}; x.list.forEach(s => S.staffType[s.id] = s.payType || 'monthly'); if (Object.values(S.staffType).some(t => t !== 'monthly') && location.hash.indexOf('#/attendance') === 0) renderAttendance(); }).catch(() => { });
+  }
+
+  function staffCard(s, canMark) {
+    const fl = s.flags || [];
+    let right;
+    if (s.workedMin !== '' && s.workedMin !== undefined && s.punchOut) right = Math.floor(s.workedMin / 60) + ':' + pad(s.workedMin % 60) + ' Hrs';
+    else right = s.status ? ST2[s.status] : (s.punchIn ? 'Present' : (s.weekOffDay ? 'Weekly Off' : ''));
+    const btns = canMark ? '<div class="st">' + ['P', 'HD', 'AB'].map(k => '<button data-s="' + k + '" class="' + k + (s.status === k ? ' on' : '') + '">' + k + '</button>').join('') + '<button class="more" data-more="1">' + ic('down', 18) + '</button></div>' +
+      '<div class="st2 hidden">' + [['PL', 'Leave'], ['WO', 'Weekly Off'], ['', 'Clear']].map(k => '<button data-s="' + k[0] + '" class="' + (k[0] && s.status === k[0] ? 'on' : '') + '">' + k[1] + '</button>').join('') + '</div>' : '';
+    const shiftLine = (s.punchIn || s.shift) ? (s.shift ? 'Shift ' + s.shift.replace(' – ', '-') : 'Common Shift') + ' | ' + t12(s.punchIn) + (s.punchIn ? (s.punchOut ? ' to ' + t12(s.punchOut) : ' - N/A') : '') : '';
+    const badges = (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span> ' : '') + (s.selfie && !s.pushOn ? '<span class="badge">🔕 Reminders off</span>' : '') + (s.note ? ' <span class="badge">📝 ' + esc(s.note) + '</span>' : '');
+    return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + '</b><span class="rs">' + esc(right) + '</span></div>' + btns +
+      (shiftLine ? '<div class="meta">' + esc(shiftLine) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + '</div>';
+  }
+  const ST2 = { P: 'Present', HD: 'Half Day', AB: 'Absent', PL: 'Leave', WO: 'Weekly Off' };
+
+  function bindAttCards(list, j, f) {
+    $$('.staff').forEach(card => {
+      if (card._b) return; card._b = true;
+      const s = list.find(x => x.id === card.dataset.id);
+      $('.h', card).onclick = () => attSheet(s.id, S.attDate, f.id, () => renderAttendance().catch(e => toast(e.message, true)));
+      const more = $('[data-more]', card); if (more) more.onclick = () => $('.st2', card).classList.toggle('hidden');
+      $$('[data-s]', card).forEach(b => b.onclick = async () => {
+        const want = b.dataset.s;
+        const next = (want && s.status === want) ? '' : want;
+        try {
+          const r = await api('markAttendance', { firmId: f.id, date: S.attDate, userId: s.id, status: next }, true);
+          s.status = r.record.status; s.updatedBy = r.record.updatedBy;
+          card.outerHTML = staffCard(s, j.canMark);
+          bindAttCards(list, j, f);
+        } catch (e) { toast(e.message, true); }
+      });
+    });
+  }
+
+  // Bottom sheet for one staff/day (log with face photos, Add Note, Fine, Leave)
+  async function attSheet(userId, date, firmId, after) {
+    let d;
+    try { d = await api('getDay', { userId: userId, date: date }); } catch (e) { return toast(e.message, true); }
+    const q = date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
+    const fmtTs = ts => { const x = ts.split(' '); const dd = x[0].split('-').map(Number); return dd[2] + ' ' + MN[dd[1] - 1] + ', ' + t12((x[1] || '').slice(0, 5)).toUpperCase(); };
+    const lines = [];
+    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.source === 'manual' ? p.label + ' (entered)' : p.label + ' via Selfie') + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName + ' (' + p.distance + ' m)' : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
+    const logLine = l => {
+      if (l.action === 'att_mark') return (l.d.to === 'Cleared' ? 'Cleared mark' : 'Marked ' + l.d.to) + (l.d.from ? ' (was ' + l.d.from + ')' : '');
+      if (l.action === 'att_note') return 'Note: ' + (l.d.note || '(removed)');
+      if (l.action === 'punch_approve') return 'Approved ' + l.d.type + ' ' + l.d.time;
+      if (l.action === 'punch_reject') return 'Rejected ' + l.d.type + ' ' + l.d.time;
+      if (l.action === 'missed_out_time') return 'Punch-out time entered: ' + l.d.time;
+      if (l.action === 'fine_applied') return l.d.type + ' applied ₹' + l.d.amount;
+      if (l.action === 'fine_pardoned') return l.d.type + ' pardoned';
+      return l.action;
+    };
+    d.log.forEach(l => lines.push({ ts: l.ts, txt: logLine(l), by: l.by }));
+    lines.sort((a, b) => a.ts < b.ts ? 1 : -1);
+    const fines = d.fines.filter(x => x.status !== 'pending');
+    modal('<button class="sx" id="sx">' + ic('x', 20) + '</button><div class="shead"><div><h3>' + esc(d.name) + '</h3><div class="muted">' + q[2] + ' ' + MN[q[1] - 1] + ' | ' + DAYS[dt.getDay()] + (d.status ? ' · <span class="tag ' + d.status + '">' + ST2[d.status] + '</span>' : '') + (d.workedMin !== '' ? ' · ' + hrs(d.workedMin) : '') + '</div></div>' + (d.canMark ? '<button class="btn" id="an">Add Note</button>' : '') + '</div>' +
+      (d.note ? '<div class="info">📝 ' + esc(d.note) + '</div>' : '') +
+      (lines.length ? '<div class="logbox">' + lines.map(l => '<div class="logl"><div class="lt" ' + (l.photo ? 'data-p="' + esc(l.photo) + '"' : '') + '>' + ic(l.photo ? 'camera' : 'clock') + '</div><div>' + esc(l.txt) + '<small>By ' + esc(l.by) + ' on ' + esc(fmtTs(l.ts)) + '</small></div></div>').join('') + '</div>' : '<div class="muted" style="margin:10px 0 14px">No activity for this day.</div>') +
+      (fines.length ? '<div class="logbox">' + fines.map(x => '<div class="logl"><div class="lt">₹</div><div>' + esc(x.label) + ' · ' + (x.status === 'pardoned' ? 'Pardoned' : amt(x.amount)) + '<small>' + (x.decidedBy ? 'By ' + esc(x.decidedBy) : '') + '</small></div></div>').join('') + '</div>' : '') +
+      ((d.canMark) ? '<div class="sbtns">' + (S.attData && S.attData.canFine !== false ? '<button id="fn">Fine</button>' : '') + '<button id="lv">Leave</button><button id="pr">Present</button></div>' : ''));
+    on('sx', closeModal);
+    // load photo thumbnails
+    $$('.lt[data-p]').forEach(el => {
+      api('getPhoto', { punchId: el.dataset.p }, true).then(r => { el.style.backgroundImage = 'url(' + r.photo + ')'; el.innerHTML = ''; el.onclick = () => { const v = document.createElement('div'); v.className = 'photo-full'; v.innerHTML = '<img src="' + r.photo + '">'; v.onclick = () => v.remove(); document.body.appendChild(v); }; }).catch(() => { });
+    });
+    const mark = async st => { try { await api('markAttendance', { firmId: firmId, date: date, userId: userId, status: st }); closeModal(); toast('Marked ' + ST2[st]); if (after) after(); } catch (e) { toast(e.message, true); } };
+    on('lv', () => mark('PL'));
+    on('pr', () => mark('P'));
+    on('an', () => {
+      modal('<h3>Add Note</h3><div class="muted">' + esc(d.name) + ' · ' + niceDate(date) + '</div><div class="gap"></div><textarea id="nt" rows="3" maxlength="300">' + esc(d.note) + '</textarea><div class="gap"></div><button class="btn" id="ns">Save</button><div class="gap"></div><button class="btn ghost" id="nc">Cancel</button>');
+      on('nc', closeModal);
+      on('ns', async () => { try { await api('markAttendance', { firmId: firmId, date: date, userId: userId, note: val('nt'), status: d.status }); closeModal(); toast('Note saved'); if (after) after(); } catch (e) { toast(e.message, true); } });
+    });
+    on('fn', () => {
+      modal('<h3>Add Fine</h3><div class="muted">' + esc(d.name) + ' · ' + niceDate(date) + '</div><div class="gap"></div><label class="f"><span>Amount (₹)</span><input type="number" id="fa" min="0" inputmode="decimal"></label><label class="f"><span>Reason (optional)</span><input type="text" id="fr" maxlength="80"></label><button class="btn" id="fs">Add Fine</button><div class="gap"></div><button class="btn ghost" id="fc">Cancel</button>' +
+        '<div class="muted" style="margin-top:10px">Late, early-out and excess-break fines are created automatically under Approvals → Fines.</div>');
+      on('fc', closeModal);
+      on('fs', async () => { try { await api('addFine', { userId: userId, date: date, amount: val('fa'), note: val('fr') }); closeModal(); toast('Fine added'); if (after) after(); } catch (e) { toast(e.message, true); } });
+    });
+  }
+
+  // ================= APPROVALS =================
+  async function renderApprovals() {
+    const f = curFirm();
+    if (!f) return go('#/home');
+    if (!S.apMode) S.apMode = 'pending';
+    const j = await api('listApprovals', { firmId: f.id, past: S.apMode === 'past' });
+    const tabs = [];
+    if (j.can.punch) tabs.push(['punches', 'Location']);
+    if (j.can.missed) tabs.push(['missed', 'Punch-out']);
+    if (j.can.fines) tabs.push(['fines', 'Fines']);
+    if (!tabs.length) return go('#/home');
+    if (!tabs.some(t => t[0] === S.apTab)) S.apTab = tabs[0][0];
+    const k = S.apTab;
+    const nd = s => { const p = s.split('-').map(Number); return p[2] + ' ' + MN[p[1] - 1]; };
+    let b = '<div class="tabs">' + tabs.map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === k ? 'on' : '') + '">' + t[1] + (S.apMode === 'pending' && j[t[0]].length ? ' (' + j[t[0]].length + ')' : '') + '</button>').join('') + '</div>' +
+      '<div class="pills"><button data-m="pending" class="' + (S.apMode === 'pending' ? 'on' : '') + '">Pending Approvals</button><button data-m="past" class="' + (S.apMode === 'past' ? 'on' : '') + '">Past Approvals</button></div>' +
+      '<div class="sec" style="margin-top:4px">Overview</div>';
+    const items = j[k];
+    if (!items.length) b += emptyState(S.apMode === 'past' ? 'No past approvals to show' : 'No pending approvals to show');
+    else if (S.apMode === 'past') {
+      b += items.map(x => '<div class="rec"><div class="rt"><b>' + esc(x.name) + '</b><span>' + nd(x.date) + '</span></div><div style="margin-top:6px">' +
+        (k === 'punches' ? esc(x.label) + ' ' + esc(x.time) + ' · ' + (x.status === 'approved' ? '<span class="green">Approved</span>' : '<span class="red">Rejected</span>') :
+          k === 'fines' ? esc(x.label) + ' · ' + (x.status === 'pardoned' ? '<span class="green">Pardoned</span>' : '<span class="red">' + amt(x.amount) + ' applied</span>') : esc(x.result)) +
+        '</div><div class="muted">By ' + esc(x.by) + ' · ' + esc(x.at) + '</div></div>').join('');
+    } else if (k === 'punches') {
+      b += items.map(p => '<div class="card" data-id="' + esc(p.id) + '"><div class="trow"><b>' + esc(p.name) + '</b><span class="muted">' + nd(p.date) + '</span></div>' +
+        '<div>' + esc(p.label) + ' at <b>' + esc(p.time) + '</b></div><div class="muted">⚠ ' + (p.locName ? esc(p.distance) + ' m from ' + esc(p.locName) : 'No location assigned') + ' · GPS ±' + esc(p.acc) + ' m · <a href="https://maps.google.com/?q=' + esc(p.lat) + ',' + esc(p.lng) + '" target="_blank">Open map</a></div>' +
+        '<div class="selfie" data-p="' + esc(p.id) + '">' + (p.hasPhoto ? 'Loading photo…' : '') + '</div>' +
+        '<div class="row2"><button class="btn warn rej">Reject</button><button class="btn ok okb">Approve</button></div></div>').join('');
+    } else if (k === 'missed') {
+      b += items.map(m => '<div class="card" data-u="' + esc(m.userId) + '" data-d="' + m.date + '"><div class="trow"><b>' + esc(m.name) + '</b><span class="muted">' + nd(m.date) + '</span></div>' +
+        '<div class="muted">Punched in ' + esc(t12(m.punchIn)) + ' · no punch-out (now Half Day)</div>' +
+        '<label class="f" style="margin-top:8px"><span>Punch-out time (optional)</span><input type="time" class="ot" value="' + esc(m.shift) + '"></label>' +
+        '<div class="row2"><button class="btn ghost useT">Save with time</button><button class="btn ghost hd">Keep Half Day</button></div><div class="gap"></div><button class="btn mk">Mark Present</button></div>').join('');
+    } else {
+      const acts = [['1', '1.0x salary'], ['1.5', '1.5x salary'], ['2', '2.0x salary'], ['custom', 'Custom multiple'], ['fixed', 'Fixed amount'], ['half', 'Half day amount'], ['full', 'Full day amount'], ['pardon', 'Pardon']];
+      b += items.map(x => '<div class="card fine" data-id="' + esc(x.id) + '"><div class="trow"><b>' + esc(x.name) + '</b><span class="muted">' + nd(x.date) + '</span></div>' +
+        '<div><b>' + esc(x.label) + '</b> · actual ' + hrs(x.actualMin) + '</div>' +
+        '<div class="row2" style="margin-top:8px"><label class="f"><span>Fine minutes</span><input type="number" class="fm" min="0" value="' + x.fineMin + '"></label>' +
+        '<label class="f"><span>Action</span><select class="fa">' + acts.map(a => '<option value="' + a[0] + '">' + a[1] + '</option>').join('') + '</select></label></div>' +
+        '<label class="f hidden fmult"><span>Multiple</span><input type="number" class="fmv" step="0.1" min="0" value="1"></label>' +
+        '<label class="f hidden ffix"><span>Amount (₹)</span><input type="number" class="ffv" min="0" value="0"></label>' +
+        '<div class="trow"><span>Total</span><b class="ftot">₹0</b></div>' +
+        '<label class="chk"><input type="checkbox" class="fn"> Send WhatsApp to staff</label>' +
+        '<button class="btn fap">Apply</button></div>').join('');
+    }
+    page('Approvals', b, { back: true, center: true, firmSel: true });
+    $$('.tabs button').forEach(t => t.onclick = () => { S.apTab = t.dataset.t; renderApprovals().catch(e => toast(e.message, true)); });
+    $$('.pills button').forEach(t => t.onclick = () => { S.apMode = t.dataset.m; renderApprovals().catch(e => toast(e.message, true)); });
+    if (S.apMode === 'past') return;
+    const reload = () => renderApprovals().catch(e => toast(e.message, true));
+    if (k === 'punches') {
+      $$('.selfie[data-p]').forEach(el => {
+        const p = items.find(x => x.id === el.dataset.p);
+        if (p && p.hasPhoto) api('getPhoto', { punchId: p.id }, true).then(r => { el.innerHTML = '<img src="' + r.photo + '">'; }).catch(() => { el.textContent = 'Photo not available'; });
+      });
+      $$('.card[data-id]').forEach(c => {
+        const g = approve => async () => { try { await api('reviewPunch', { id: c.dataset.id, approve: approve }); toast(approve ? 'Approved' : 'Rejected'); reload(); } catch (e) { toast(e.message, true); } };
+        $('.okb', c).onclick = g(true); $('.rej', c).onclick = g(false);
+      });
+    } else if (k === 'missed') {
+      $$('.card[data-u]').forEach(c => {
+        const send = data => async () => { try { await api('resolveMissed', Object.assign({ userId: c.dataset.u, date: c.dataset.d }, data)); toast('Saved'); reload(); } catch (e) { toast(e.message, true); } };
+        $('.mk', c).onclick = send({ status: 'P' });
+        $('.hd', c).onclick = send({ status: 'HD' });
+        $('.useT', c).onclick = () => { const t = $('.ot', c).value; if (!t) return toast('Enter the punch-out time', true); send({ outTime: t })(); };
+      });
+    } else {
+      $$('.card.fine').forEach(c => {
+        const x = items.find(y => y.id === c.dataset.id);
+        const calc = () => {
+          const a = $('.fa', c).value, m = Number($('.fm', c).value) || 0;
+          $('.fmult', c).classList.toggle('hidden', a !== 'custom');
+          $('.ffix', c).classList.toggle('hidden', a !== 'fixed');
+          let t = 0;
+          if (a === 'fixed') t = Number($('.ffv', c).value) || 0;
+          else if (a === 'half') t = x.daily / 2; else if (a === 'full') t = x.daily; else if (a === 'pardon') t = 0;
+          else t = x.hourly * m / 60 * (a === 'custom' ? Number($('.fmv', c).value) || 0 : Number(a));
+          $('.ftot', c).textContent = '₹' + (Math.round(t * 100) / 100);
+          $('.fap', c).textContent = a === 'pardon' ? 'Pardon' : 'Apply';
+        };
+        $$('input,select', c).forEach(i => i.addEventListener('input', calc));
+        calc();
+        $('.fap', c).onclick = async () => {
+          try { await api('applyFine', { id: x.id, fineAction: $('.fa', c).value, fineMin: $('.fm', c).value, multiple: $('.fmv', c).value, amount: $('.ffv', c).value, notify: $('.fn', c).checked }); toast('Saved'); reload(); }
+          catch (e) { toast(e.message, true); }
+        };
+      });
+    }
+  }
+
+  // ================= REPORTS =================
+  async function renderReports() {
+    const f = curFirm();
+    if (!f) return go('#/home');
+    if (!S.repMonth) S.repMonth = todayStr().slice(0, 7);
+    let b = '<label class="f"><span>Month</span><input type="month" id="rm" max="' + todayStr().slice(0, 7) + '" value="' + S.repMonth + '"></label><div class="menu">' +
+      (hasPerm('att_view') ? '<button id="ra"><i>' + ic('cal') + '</i><span>Attendance Register<small>Day-wise P / HD / AB / Leave / Weekly Off for every staff</small></span>' + ic('dl', 18) + '</button>' : '') +
+      (hasPerm('pay_view') ? '<button id="rsal"><i>' + ic('card') + '</i><span>Salary Sheet<small>Payable days, earnings, deductions, net, payments, balance</small></span>' + ic('dl', 18) + '</button>' : '') +
+      '</div><div class="muted">Downloads as an Excel-readable CSV file.</div>';
+    page('Reports', b, { back: true, center: true, firmSel: true });
+    $('#rm').onchange = e => { if (e.target.value) S.repMonth = e.target.value; };
+    const dl = (name, rows) => {
+      const csv = '\ufeff' + rows.map(r => r.map(c => { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    };
+    on('ra', async () => {
+      try {
+        const j = await api('report', { firmId: f.id, month: S.repMonth, kind: 'attendance' });
+        const head = ['Name', 'Mobile']; for (let i = 1; i <= j.days; i++) head.push(String(i)); head.push('P', 'HD', 'AB', 'Leave', 'WO');
+        dl('Attendance_' + j.firm.replace(/\W+/g, '_') + '_' + j.month + '.csv', [[j.firm + ' – Attendance ' + monName(j.month, true)], head].concat(j.rows.map(r => [r.name, r.mobile].concat(r.d.map(x => x === 'PL' ? 'L' : x)).concat([r.c.P, r.c.HD, r.c.AB, r.c.PL, r.c.WO]))));
+      } catch (e) { toast(e.message, true); }
+    });
+    on('rsal', async () => {
+      try {
+        const j = await api('report', { firmId: f.id, month: S.repMonth, kind: 'salary' });
+        dl('Salary_' + j.firm.replace(/\W+/g, '_') + '_' + j.month + '.csv', [[j.firm + ' – Salary ' + monName(j.month, true)],
+          ['Name', 'Mobile', 'Pay type', 'Salary/Rate', 'P', 'HD', 'AB', 'Leave', 'WO', 'Payable days', 'Earned', 'Bonus', 'Fines', 'Advance recovery', 'Loan EMI', 'Other deductions', 'Net payable', 'Previous balance', 'Paid', 'Closing balance']]
+          .concat(j.rows.map(r => [r.name, r.mobile, r.payType, r.salary, r.P, r.HD, r.AB, r.PL, r.WO, r.payable, r.earned, r.bonus, r.fines, r.advRec, r.emi, r.otherDed, r.net, r.opening, r.payments, r.closing])));
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+
+  // ================= BULK PAYMENT =================
+  async function renderBulkPay() {
+    const f = curFirm();
+    if (!f || !hasPerm('pay_add')) return go('#/home');
+    const j = await api('staffList', { firmId: f.id });
+    const due = j.list.filter(s => s.balance > 0);
+    let b = '<div class="row2"><label class="f"><span>Date</span><input type="date" id="bd" max="' + todayStr() + '" value="' + todayStr() + '"></label>' +
+      '<label class="f"><span>Mode</span><div class="days"><label><input type="radio" name="bm" value="cash" checked><span>Cash</span></label><label><input type="radio" name="bm" value="upi"><span>UPI</span></label></div></label></div>' +
+      '<label class="chk" style="border:0"><input type="checkbox" id="ball" checked> Select all</label>';
+    b += due.length ? due.map(s => '<div class="li" style="cursor:default">' + '<input type="checkbox" class="bc" data-id="' + esc(s.id) + '" checked style="width:20px;height:20px;accent-color:var(--blue)">' + avatar(s.name, s.thumb) +
+      '<div class="t"><b>' + esc(s.name) + '</b><small>Pending ' + amt(s.balance) + '</small></div><input type="number" class="ba" data-id="' + esc(s.id) + '" value="' + s.balance + '" style="width:110px" inputmode="decimal"></div>').join('') : emptyState('Nobody has a pending balance');
+    b += '<div style="height:70px"></div>';
+    page('Bulk Payment', b, { back: true, center: true, firmSel: true });
+    if (!due.length) return;
+    const bar = document.createElement('div'); bar.className = 'punchbar'; bar.innerHTML = '<button class="pbtn" id="bp">Pay</button>'; app.appendChild(bar);
+    const tot = () => { let t = 0, n = 0; $$('.bc').forEach(c => { if (c.checked) { n++; t += Number($('.ba[data-id="' + c.dataset.id + '"]').value) || 0; } }); $('#bp').textContent = 'Pay ' + amt(r2(t)) + ' to ' + n + ' staff'; };
+    $$('.bc, .ba').forEach(x => x.addEventListener('input', tot));
+    $('#ball').onchange = e => { $$('.bc').forEach(c => c.checked = e.target.checked); tot(); };
+    tot();
+    on('bp', () => {
+      const items = $$('.bc').filter(c => c.checked).map(c => ({ userId: c.dataset.id, amount: $('.ba[data-id="' + c.dataset.id + '"]').value }));
+      if (!items.length) return toast('Select staff', true);
+      const mode = $('input[name=bm]:checked').value;
+      confirmBox('Confirm bulk payment', $('#bp').textContent + ' by ' + mode.toUpperCase() + ' on ' + val('bd') + '?', 'Pay', async () => {
+        const r = await api('bulkPay', { firmId: f.id, items: items, date: val('bd'), mode: mode });
+        toast('Paid ' + amt(r.total) + ' to ' + r.count + ' staff'); go('#/staff');
+      });
+    });
+  }
+
+  // ================= SETTINGS (hub) =================
   function renderAccount() {
     const m = S.me;
-    const b = '<div class="card"><div class="li" style="box-shadow:none;padding:0;cursor:default"><div class="av">' + esc(initials(m.name)) + '</div><div class="t"><b>' + esc(m.name) + '</b><small>' + esc(m.mobile) + '</small></div><span class="badge ' + m.role + '">' + ROLE[m.role] + '</span></div>' +
-      (m.onPayroll ? '<div class="muted" style="margin-top:10px">Staff of: ' + esc(m.firmName) + '</div>' : '') + '</div>' +
-      (m.role === 'mainadmin' ? '<button class="btn ghost" id="me">Edit my details</button><div class="gap"></div>' : '') +
-      '<button class="btn ghost" id="cp">Change password</button><div class="gap"></div>' +
-      (m.selfie ? '<button class="btn ghost" id="np">🔔 Attendance reminders</button><div class="gap"></div>' : '') +
-      '<button class="btn ghost hidden" id="inst">Install app on this phone</button><div class="gap"></div>' +
-      '<button class="btn warn" id="lo">Log out</button>' +
+    const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
+    let b = '<div class="prof">' + avatar(m.name, '') + '<div><b style="font-size:17px">' + esc(m.name) + '</b><div class="muted">' + esc(m.mobile) + ' · <span class="badge ' + m.role + '">' + ROLE[m.role] + '</span></div>' + (m.onPayroll ? '<div class="muted">Staff of ' + esc(m.firmName) + '</div>' : '') + '</div></div>';
+    b += '<div class="sec">Account</div><div class="menu">' + row('cp', 'key', 'Change password') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
+      (m.role === 'mainadmin' ? row('me', 'user', 'My details') : '') + '<button id="inst" class="hidden"><i>' + ic('phone') + '</i><span>Install app on this phone</span></button></div>';
+    if (!isStaffOnly()) {
+      b += '<div class="sec">Business</div><div class="menu">' +
+        (m.role === 'mainadmin' ? row('fi', 'firm', 'Firms', 'Name, address, salary basis, start month') : '') +
+        (isAdmin() ? row('tm', 'shield', 'Managers & Admins', 'Access and permissions') : '') +
+        (isAdmin() ? row('lo2', 'pin', 'Geo locations', 'Places where staff can punch') : '') +
+        (hasPerm('kiosk') ? row('ks', 'face', 'Face Kiosk', 'Kiosk devices and face enrollment') : '') +
+        (isAdmin() && hasPerm('pay_view') ? row('ml', 'lock', 'Salary month lock') : '') +
+        (isAdmin() ? row('ob', 'layers', 'Opening balances') : '') +
+        (m.role === 'mainadmin' ? row('as', 'sliders', 'Attendance rules', 'Half-day hours, grace, radius') : '') + '</div>';
+    }
+    b += '<div class="menu"><button id="lo"><i style="background:#fde8e8;color:var(--ab)">' + ic('logout') + '</i><span style="color:var(--ab)">Log out</span></button></div>' +
       '<div class="credit">' + esc(APP) + ' · Developed by : Nikhil</div>';
-    page('Account', b);
+    page('Settings', b);
     on('cp', () => go('#/password'));
     on('me', () => go('#/user/' + m.id));
-    on('lo', logout);
+    on('fi', () => go('#/firms')); on('tm', () => go('#/team')); on('lo2', () => go('#/locations')); on('ks', () => go('#/kiosks'));
+    on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings'));
+    on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
     on('np', async () => {
       try {
         const okk = await ensurePush(true);
