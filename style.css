@@ -381,3 +381,8 @@ input:disabled, select:disabled { background: #f1f3f7; color: #6b7280; }
 .irow:last-child { border-bottom: 0; }
 .irow b { color: var(--ink); font-weight: 600; }
 .photo-full .pfx { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 16px; background: none; border: 0; color: #fff; }
+
+/* fast loading: thin bar while fresh data is checked in the background */
+body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3px; width: 40%; background: var(--blue, #1764f5); z-index: 60; animation: syncbar 1s ease-in-out infinite; }
+@keyframes syncbar { 0% { left: -40%; } 100% { left: 100%; } }
+.updchip { position: fixed; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top)); z-index: 55; border: 0; border-radius: 20px; padding: 9px 16px; background: #1c1f2e; color: #fff; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: pointer; }

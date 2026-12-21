@@ -56,7 +56,7 @@
   function closeModal() { document.getElementById('modal').classList.add('hidden'); }
   document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
-  async function api(action, data, quiet) {
+  async function rawApi(action, data, quiet) {
     if (!CFG.API_URL || CFG.API_URL.indexOf('http') !== 0) throw new Error('App not configured: put the Web App URL in config.js');
     if (!quiet) loading(true);
     try {
@@ -75,7 +75,83 @@
     } finally { if (!quiet) loading(false); }
   }
 
-  function clearLogin() { S.token = ''; S.me = null; ls('sb_token', null); S.login = { step: 'mobile', mobile: S.mobile, sentTo: '', msg: '', warn: '' }; }
+  // ---------- Fast loading: show the last saved copy at once, then refresh it from the server ----------
+  const READ = ['me', 'getAttendance', 'staffList', 'getUser', 'salaryOverview', 'getDay', 'myMonth', 'listLocations', 'listApprovals',
+    'getToday', 'getSettings', 'listTeam', 'listFirms', 'listKiosks', 'salaryList', 'paymentLog', 'getOpening', 'getPhoto', 'faceStatus',
+    'getDayLog', 'salarySlip', 'pushKey'];
+  const NO_DISK = ['getPhoto', 'salarySlip'];          // kept in memory only (large)
+  const FRESH_MS = 4000;                                // a copy younger than this is not re-checked
+  const MEM = {}; const inflight = {};
+  let cacheGen = 0, routeAt = 0, lastInput = 0, rerenderT = null;
+  document.addEventListener('click', () => { lastInput = Date.now(); }, true);
+  document.addEventListener('input', () => { lastInput = Date.now(); }, true);
+  const ckey = (action, data) => (S.token || '').slice(-10) + '|' + action + '|' + JSON.stringify(data || {});
+  function cacheGet(k) {
+    if (MEM[k]) return MEM[k];
+    try { const v = localStorage.getItem('sbc:' + k); if (v) return (MEM[k] = JSON.parse(v)); } catch (_) { }
+    return null;
+  }
+  function cachePut(k, action, j) {
+    const e = { t: Date.now(), s: JSON.stringify(j) };
+    MEM[k] = e;
+    if (NO_DISK.indexOf(action) >= 0) return;
+    try { localStorage.setItem('sbc:' + k, JSON.stringify(e)); }
+    catch (_) { cacheClear(true); try { localStorage.setItem('sbc:' + k, JSON.stringify(e)); } catch (__) { } }
+  }
+  // After any change (save, punch, payment…) old copies are thrown away so nothing out of date is shown.
+  function cacheClear(all) {
+    cacheGen++;
+    Object.keys(MEM).forEach(k => { if (all || k.indexOf('|getPhoto|') < 0) delete MEM[k]; });
+    try { Object.keys(localStorage).forEach(k => { if (k.indexOf('sbc:') === 0) localStorage.removeItem(k); }); } catch (_) { }
+  }
+  function refreshBar(on) { document.body.classList.toggle('syncing', !!on); }
+  function revalidate(action, data, k, old) {
+    if (inflight[k]) return;
+    const gen = cacheGen, hash = location.hash, started = routeAt;
+    inflight[k] = true; refreshBar(true);
+    rawApi(action, data, true).then(j => {
+      if (gen !== cacheGen) return;
+      const changed = JSON.stringify(j) !== old.s;
+      cachePut(k, action, j);
+      if (!changed) return;
+      if (action === 'me' && S.me) S.me = j.profile;
+      if (location.hash !== hash) return;
+      const busy = lastInput > started || !document.getElementById('modal').classList.contains('hidden') ||
+        (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (busy) { updatedChip(); return; }
+      clearTimeout(rerenderT);
+      rerenderT = setTimeout(() => { const y = window.scrollY; route().then(() => window.scrollTo(0, y)); }, 120);
+    }).catch(() => { }).finally(() => { delete inflight[k]; if (!Object.keys(inflight).length) refreshBar(false); });
+  }
+  function updatedChip() {
+    let c = document.getElementById('updChip');
+    if (!c) { c = document.createElement('button'); c.id = 'updChip'; c.className = 'updchip'; document.body.appendChild(c); }
+    c.textContent = '⟳ New data – tap to refresh'; c.classList.remove('hidden');
+    c.onclick = () => { c.classList.add('hidden'); const y = window.scrollY; route().then(() => window.scrollTo(0, y)); };
+    clearTimeout(c._t); c._t = setTimeout(() => c.classList.add('hidden'), 8000);
+  }
+  window.addEventListener('hashchange', () => { const c = document.getElementById('updChip'); if (c) c.classList.add('hidden'); });
+
+  async function api(action, data, quiet) {
+    if (READ.indexOf(action) >= 0 && S.token) {
+      const k = ckey(action, data);
+      const hit = cacheGet(k);
+      if (hit) {
+        if (action !== 'getPhoto' && Date.now() - hit.t > FRESH_MS) revalidate(action, data, k, hit);
+        return JSON.parse(hit.s);
+      }
+      const gen = cacheGen;
+      const j = await rawApi(action, data, quiet);
+      if (gen === cacheGen) cachePut(k, action, j);
+      return j;
+    }
+    const j = await rawApi(action, data, quiet);
+    if (READ.indexOf(action) < 0) cacheClear(false);
+    if (j.token && j.profile) cachePut(j.token.slice(-10) + '|me|{}', 'me', { profile: j.profile }); // next app open starts instantly
+    return j;
+  }
+
+  function clearLogin() { cacheClear(true); S.token = ''; S.me = null; ls('sb_token', null); S.login = { step: 'mobile', mobile: S.mobile, sentTo: '', msg: '', warn: '' }; }
 
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
   window.addEventListener('hashchange', route);
@@ -87,6 +163,7 @@
 
   // ---------------- router ----------------
   async function route() {
+    routeAt = Date.now();
     closeModal();
     if (!S.token) return renderLogin();
     if (!S.me) {
@@ -941,6 +1018,7 @@
     $$('.tile[data-h]').forEach(b => b.onclick = () => go(b.dataset.h));
     $$('.qa [data-q]').forEach(b => b.onclick = () => b.dataset.q === 'addstaff' ? go('#/user/new/staff') : go(b.dataset.q));
     if (approver) api('listApprovals', { firmId: f.id }, true).then(j => { const c = $('#apCnt'); if (c && j.count) { c.textContent = j.count; c.classList.remove('hidden'); } }).catch(() => { });
+    if (f && hasPerm('staff_view')) setTimeout(() => api('staffList', { firmId: f.id }, true).catch(() => { }), 1500); // warm up the Staff screen
     if (admin && f && hasPerm('att_view')) api('getAttendance', { firmId: f.id, date: todayStr() }, true).then(j => {
       const c = { P: 0, AB: 0, N: 0 };
       j.list.forEach(s => { if (s.status === 'P' || (!s.status && s.punchIn)) c.P++; else if (s.status === 'AB') c.AB++; else if (!s.status && !s.weekOffDay) c.N++; });
