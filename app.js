@@ -78,8 +78,8 @@
   // ---------- Fast loading: show the last saved copy at once, then refresh it from the server ----------
   const READ = ['me', 'getAttendance', 'staffList', 'getUser', 'salaryOverview', 'getDay', 'myMonth', 'listLocations', 'listApprovals',
     'getToday', 'getSettings', 'listTeam', 'listFirms', 'listKiosks', 'salaryList', 'paymentLog', 'getOpening', 'getPhoto', 'faceStatus',
-    'getDayLog', 'salarySlip', 'pushKey'];
-  const NO_DISK = ['getPhoto', 'salarySlip'];          // kept in memory only (large)
+    'getDayLog', 'salarySlip', 'pushKey', 'slipHtml'];
+  const NO_DISK = ['getPhoto', 'salarySlip', 'slipHtml'];          // kept in memory only (large)
   const FRESH_MS = 4000;                                // a copy younger than this is not re-checked
   const MEM = {}; const inflight = {};
   let cacheGen = 0, routeAt = 0, lastInput = 0, rerenderT = null;
@@ -146,7 +146,7 @@
       return j;
     }
     const j = await rawApi(action, data, quiet);
-    if (READ.indexOf(action) < 0) cacheClear(false);
+    if (READ.indexOf(action) < 0 && ['slipPdf', 'testPush'].indexOf(action) < 0) cacheClear(false);
     if (j.token && j.profile) cachePut(j.token.slice(-10) + '|me|{}', 'me', { profile: j.profile }); // next app open starts instantly
     return j;
   }
@@ -768,6 +768,7 @@
   }
 
   async function renderSlip(userId, month) {
+    if (month) { S.slip = { userId: userId, month: month, kind: (S.slip && S.slip.kind) || 'summary' }; return renderSlips(userId); }
     const j = await api('salarySlip', { userId: userId, month: month });
     const m = j.month, d = m.days;
     const earn = [['Salary earned', m.earned]]; if (m.bonus) earn.push(['Bonus / additions', m.bonus]);
@@ -904,6 +905,8 @@
     send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
     dl: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
     search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
     down: '<polyline points="6 9 12 15 18 9"/>', up: '<polyline points="18 15 12 9 6 15"/>',
     left: '<polyline points="15 18 9 12 15 6"/>', right: '<polyline points="9 18 15 12 9 6"/>',
     back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
@@ -1197,12 +1200,65 @@
     on('ra', () => entryForm(j, 'adv_rec'));
   }
 
+  // Salary Slip – PagarBook style: Full Slip / Summary, year + month, Share / Download as PDF
   async function renderSlips(userId) {
-    const j = await api('salaryOverview', { userId: userId }); S.payCache = j;
-    let b = j.months.length ? j.months.map(m => '<div class="li" data-m="' + m.month + '"><div class="av">' + ic('report', 20) + '</div><div class="t"><b>' + monName(m.month, true) + '</b><small>' + (m.locked ? 'Final' : 'Provisional') + ' · Net ' + amt(m.net) + '</small></div>' + ic('right', 18) + '</div>').join('') : emptyState('No salary slips yet');
-    page('Salary Slips', b, { back: true, center: true });
-    $$('.li').forEach(li => li.onclick = () => go('#/slip/' + userId + '/' + li.dataset.m));
+    const ov = await api('salaryOverview', { userId: userId }); S.payCache = ov;
+    const months = ov.months.map(m => m.month).sort();
+    if (!months.length) return page('Salary Slip', emptyState('No salary slips yet'), { back: true, center: true });
+    if (!S.slip || S.slip.userId !== userId || months.indexOf(S.slip.month) < 0) S.slip = { userId: userId, month: months[months.length - 1], kind: (S.slip && S.slip.kind) || 'summary' };
+    const st = S.slip;
+    const years = months.map(m => m.slice(0, 4)).filter((y, i, a) => a.indexOf(y) === i);
+    const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const b = '<div class="slseg"><button data-k="full" class="' + (st.kind === 'full' ? 'on' : '') + '">Full Slip</button><button data-k="summary" class="' + (st.kind === 'summary' ? 'on' : '') + '">Summary</button></div>' +
+      '<div class="slf"><small>Select year</small><button id="sy">' + st.month.slice(0, 4) + ic('down', 18) + '</button></div>' +
+      '<div class="slf"><small>Select Month</small><button id="sm">' + MN[Number(st.month.slice(5)) - 1] + ic('down', 18) + '</button></div>' +
+      '<div class="slprev" id="slPrev"><div class="center muted" style="padding:30px">Loading slip…</div></div><div style="height:90px"></div>' +
+      '<div class="slbar"><button class="btn ghost" id="slSh">' + ic('share', 18) + ' Share</button><button class="btn" id="slDl">' + ic('download', 18) + ' Download</button></div>';
+    page('Salary Slip', b, { back: true, center: true });
+    $$('.slseg button').forEach(x => x.onclick = () => { st.kind = x.dataset.k; renderSlips(userId); });
+    const pick = (title, opts, cur, fn) => {
+      modal('<div class="sht2"><b>' + title + '</b><button id="mx">' + ic('x', 20) + '</button></div>' + opts.map(o => '<label class="slopt' + (o[2] ? ' dis' : '') + '"><span>' + o[1] + '</span><input type="radio" name="slo" value="' + o[0] + '"' + (o[0] === cur ? ' checked' : '') + (o[2] ? ' disabled' : '') + '></label>').join(''));
+      on('mx', closeModal);
+      $$('#modalBody input[name=slo]').forEach(x => x.onchange = () => { closeModal(); fn(x.value); });
+    };
+    on('sy', () => pick('Select Year', years.map(y => [y, y]), st.month.slice(0, 4), y => {
+      const inY = months.filter(m => m.indexOf(y) === 0); st.month = inY.indexOf(y + st.month.slice(4)) >= 0 ? y + st.month.slice(4) : inY[inY.length - 1]; renderSlips(userId);
+    }));
+    on('sm', () => pick('Select Month', MN.map((n, i) => { const m = st.month.slice(0, 4) + '-' + ('0' + (i + 1)).slice(-2); return [m, n, months.indexOf(m) < 0]; }), st.month, m => { st.month = m; renderSlips(userId); }));
+    const busy = (on2) => { ['slSh', 'slDl'].forEach(id => { const x = document.getElementById(id); if (x) x.disabled = on2; }); };
+    const getPdf = async () => {
+      busy(true);
+      try {
+        const r = await api('slipPdf', { userId: userId, month: st.month, kind: st.kind });
+        const bin = atob(r.pdf), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return new File([u8], r.fileName, { type: 'application/pdf' });
+      } finally { busy(false); }
+    };
+    const download = f => { const url = URL.createObjectURL(f); const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
+    on('slDl', async () => { try { download(await getPdf()); toast('Salary slip downloaded'); } catch (e) { toast(e.message, true); } });
+    on('slSh', async () => {
+      try {
+        const f = await getPdf();
+        if (navigator.canShare && navigator.canShare({ files: [f] })) {
+          try { await navigator.share({ files: [f], title: 'Salary Slip' }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+        } else { download(f); toast('Sharing is not supported here, so the slip was downloaded'); }
+      } catch (e) { toast(e.message, true); }
+    });
+    // live preview of the slip
+    const key = st.userId + st.month + st.kind;
+    try {
+      const h = await api('slipHtml', { userId: userId, month: st.month, kind: st.kind }, true);
+      if (!S.slip || S.slip.userId + S.slip.month + S.slip.kind !== key) return;
+      const box = $('#slPrev'); if (!box) return;
+      box.innerHTML = '<iframe id="slFr" title="Salary slip preview"></iframe>';
+      const fr = $('#slFr');
+      // show it like a printed page: lay out at A4 width, then shrink to fit the phone
+      fr.onload = () => { try { const W = 720, sc = box.clientWidth / W, hh = fr.contentDocument.documentElement.scrollHeight + 10; fr.style.width = W + 'px'; fr.style.height = hh + 'px'; fr.style.transform = 'scale(' + sc + ')'; box.style.height = Math.ceil(hh * sc) + 'px'; } catch (_) { } };
+      fr.srcdoc = h.html.replace('</style>', '.pg{page-break-before:always;border-top:2px dashed #ccc;margin-top:20px;padding-top:14px}body{padding:12px}</style>');
+    } catch (e) { const box = $('#slPrev'); if (box) box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
   }
+
 
   async function renderStaffAtt(userId) {
     const now = todayStr().slice(0, 7);
@@ -1761,7 +1817,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v5.4</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v5.5</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }

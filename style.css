@@ -413,3 +413,22 @@ body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3p
 .pp-sel { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #eef0f4; cursor: pointer; }
 .pp-sel > span { flex: 1; display: flex; flex-direction: column; font-weight: 600; } .pp-sel small { font-weight: 400; color: #6b7180; }
 .pp-sel select { border: 1px solid #dfe3ea; border-radius: 8px; padding: 6px 8px; font-size: 14px; background: #fff; width: auto; }
+
+/* Salary Slip screen (PagarBook style) */
+.slseg { display: flex; background: #fff; border-radius: 12px; padding: 5px; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 16px; }
+.slseg button { flex: 1; border: 0; background: none; padding: 11px; border-radius: 9px; font-size: 15px; font-weight: 600; color: #3c4150; cursor: pointer; }
+.slseg button.on { background: var(--blue); color: #fff; }
+.slf { margin-bottom: 14px; }
+.slf small { display: block; color: #6b7180; font-size: 13px; margin-bottom: 6px; }
+.slf button { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #fff; border: 1px solid #dfe3ea; border-radius: 10px; padding: 13px 14px; font-size: 16px; color: var(--ink); cursor: pointer; }
+.slprev { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow: hidden; }
+.slprev { position: relative; }
+.slprev iframe { width: 720px; border: 0; min-height: 300px; display: block; transform-origin: 0 0; }
+.slbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -2px 10px rgba(0,0,0,.06); max-width: 760px; margin: 0 auto; }
+.slbar .btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; }
+.slbar .btn:disabled { opacity: .55; }
+.sht2 { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 17px; }
+.sht2 button { background: none; border: 0; padding: 4px; cursor: pointer; }
+.slopt { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px; border-bottom: 1px solid #f0f2f6; font-size: 16px; cursor: pointer; }
+.slopt input { width: 20px; height: 20px; accent-color: var(--blue); margin: 0; }
+.slopt.dis { color: #b8bdcc; cursor: default; }
