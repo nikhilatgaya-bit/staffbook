@@ -151,7 +151,7 @@
     return j;
   }
 
-  function clearLogin() { cacheClear(true); S.token = ''; S.me = null; ls('sb_token', null); S.login = { step: 'mobile', mobile: S.mobile, sentTo: '', msg: '', warn: '' }; }
+  function clearLogin() { cacheClear(true); ls(PIN_KEY, null); ls('sb_pin_fails', null); S.token = ''; S.me = null; ls('sb_token', null); S.login = { step: 'mobile', mobile: S.mobile, sentTo: '', msg: '', warn: '' }; }
 
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
   window.addEventListener('hashchange', route);
@@ -194,6 +194,7 @@
       if (v === 'reports') return await renderReports();
       if (v === 'aday') return await renderAttDetail(h[2]);
       if (v === 'acct') return renderAcct();
+      if (v === 'applock') return renderAppLock();
       if (v === 'pinfo') return await renderInfo('p');
       if (v === 'einfo') return await renderInfo('e');
       if (v === 'bulkpay') return await renderBulkPay();
@@ -1504,7 +1505,7 @@
     const m = S.me;
     const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
     let b = '<div class="prof">' + avatar(m.name, '') + '<div><b style="font-size:17px">' + esc(m.name) + '</b><div class="muted">' + esc(m.mobile) + ' · <span class="badge ' + m.role + '">' + ROLE[m.role] + '</span></div>' + (m.onPayroll ? '<div class="muted">Staff of ' + esc(m.firmName) + '</div>' : '') + '</div></div>';
-    b += '<div class="sec">Account</div><div class="menu">' + row('cp', 'key', 'Change password') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
+    b += '<div class="sec">Account</div><div class="menu">' + row('cp', 'key', 'Change password') + row('pl', 'lock', 'App PIN lock', pinCfg() ? 'On' : 'Off') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
       (m.role === 'mainadmin' ? row('me', 'user', 'My details') : '') + '<button id="inst" class="hidden"><i>' + ic('phone') + '</i><span>Install app on this phone</span></button></div>';
     if (!isStaffOnly()) {
       b += '<div class="sec">Business</div><div class="menu">' +
@@ -1519,7 +1520,7 @@
     b += '<div class="menu"><button id="lo"><i style="background:#fde8e8;color:var(--ab)">' + ic('logout') + '</i><span style="color:var(--ab)">Log out</span></button></div>' +
       '<div class="credit">' + esc(APP) + ' · Developed by : Nikhil</div>';
     page('Settings', b);
-    on('cp', () => go('#/password'));
+    on('cp', () => go('#/password')); on('pl', () => go('#/applock'));
     on('me', () => go('#/user/' + m.id));
     on('fi', () => go('#/firms')); on('tm', () => go('#/team')); on('lo2', () => go('#/locations')); on('ks', () => go('#/kiosks'));
     on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings'));
@@ -1760,7 +1761,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v5.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v5.4</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -1768,9 +1769,9 @@
   function renderAcct() {
     const m = S.me;
     const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
-    page('Account Settings', '<div class="menu">' + row('cp', 'key', 'Change password') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
+    page('Account Settings', '<div class="menu">' + row('cp', 'key', 'Change password') + row('pl', 'lock', 'App PIN lock', pinCfg() ? 'On' : 'Off') + (m.selfie ? row('np', 'bell', 'Attendance reminders', 'Turn on / send a test notification') : '') +
       '<button id="inst" class="hidden"><i>' + ic('phone') + '</i><span>Install app on this phone</span></button></div><div id="pushBox"></div>', { back: true, center: true });
-    on('cp', () => go('#/password'));
+    on('cp', () => go('#/password')); on('pl', () => go('#/applock'));
     on('np', async () => {
       try {
         const okk = await ensurePush(true);
@@ -1802,9 +1803,131 @@
     $$('.isec .ih').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
   }
 
-  // ================= INSTALL / START =================  // ================= INSTALL / START =================
+  // ================= APP PIN LOCK (optional, chosen by each user on their own phone) =================
+  const PIN_KEY = 'sb_pin';
+  const PIN_MAX_FAILS = 5;
+  const LOCK_AFTER = [[0, 'Immediately'], [60, 'After 1 minute'], [300, 'After 5 minutes'], [900, 'After 15 minutes']];
+  let pinLocked = false, hiddenAt = 0;
+  function pinCfg() {
+    try { const c = JSON.parse(ls(PIN_KEY) || 'null'); return c && c.tok === (S.token || '').slice(-10) ? c : null; } catch (_) { return null; }
+  }
+  async function pinHash(pin, salt) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + pin + '|staffbook'));
+    return btoa(String.fromCharCode.apply(null, new Uint8Array(b)));
+  }
+  async function pinOk(pin) { const c = pinCfg(); return !!c && (await pinHash(pin, c.salt)) === c.h; }
+  async function pinSave(pin) {
+    const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const old = pinCfg();
+    ls(PIN_KEY, JSON.stringify({ h: await pinHash(pin, salt), salt: salt, tok: (S.token || '').slice(-10), after: old ? old.after : 60 }));
+  }
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  // Full-screen number pad. o = { title, sub, link, onLink, cancel, onPin(pin, pad) }
+  function pinPad(o) {
+    const old = document.getElementById('pinPad'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'pinPad'; el.className = 'pinpad'; document.body.appendChild(el);
+    let pin = '', busy = false;
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
+    el.innerHTML = '<div class="pp-top">' + (o.cancel ? '<button class="pp-x" id="ppX">' + ic('back', 22) + '</button>' : '') + '<div class="pp-ic">' + ic('lock', 30) + '</div>' +
+      '<h2>' + esc(o.title) + '</h2><p>' + esc(o.sub || '') + '</p><div class="pp-dots" id="ppD"><i></i><i></i><i></i><i></i></div><div class="pp-err" id="ppE"></div></div>' +
+      '<div class="pp-keys">' + keys.map(k => k ? '<button data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>' : '<span></span>').join('') + '</div>' +
+      (o.link ? '<button class="pp-link" id="ppL">' + esc(o.link) + '</button>' : '<div style="height:44px"></div>');
+    const dots = () => $$('#ppD i', el).forEach((d, i) => d.classList.toggle('on', i < pin.length));
+    const kb = e => { if (document.getElementById('pinPad') !== el) return; if (/^[0-9]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); };
+    const pad = {
+      el: el,
+      error(m) { pin = ''; dots(); $('#ppE', el).textContent = m; const d = $('#ppD', el); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake'); try { if (navigator.vibrate) navigator.vibrate(150); } catch (_) { } },
+      close() { el.remove(); document.removeEventListener('keydown', kb); }
+    };
+    async function press(k) {
+      if (busy) return;
+      if (k === 'del') pin = pin.slice(0, -1); else if (pin.length < 4) pin += k;
+      $('#ppE', el).textContent = ''; dots();
+      if (pin.length === 4) { busy = true; await pause(120); try { await o.onPin(pin, pad); } finally { busy = false; } }
+    }
+    document.addEventListener('keydown', kb);
+    $$('.pp-keys [data-k]', el).forEach(b => b.onclick = () => press(b.dataset.k));
+    if (o.cancel) $('#ppX', el).onclick = () => { pad.close(); o.cancel(); };
+    if (o.link) $('#ppL', el).onclick = () => o.onLink(pad);
+    return pad;
+  }
+  function lockNow() {
+    if (pinLocked || !pinCfg()) return;
+    pinLocked = true;
+    const who = S.me ? S.me.name : '';
+    pinPad({
+      title: 'Enter your PIN', sub: who ? 'Welcome back, ' + who : 'Enter your 4-digit PIN to open StaffBook', link: 'Forgot PIN?',
+      onLink(pad) {
+        const box = document.createElement('div'); box.className = 'pp-confirm';
+        box.innerHTML = '<div><h3>Forgot PIN?</h3><p>You will be logged out of this phone. Log in again with WhatsApp OTP or your password, then you can set a new PIN.</p><button class="btn" id="ppLo">Log out</button><button class="btn ghost" id="ppNo">Cancel</button></div>';
+        pad.el.appendChild(box);
+        $('#ppNo', box).onclick = () => box.remove();
+        $('#ppLo', box).onclick = () => { pad.close(); pinLocked = false; logout(); };
+      },
+      async onPin(pin, pad) {
+        if (await pinOk(pin)) { ls('sb_pin_fails', null); pad.close(); pinLocked = false; return; }
+        const f = Number(ls('sb_pin_fails') || 0) + 1; ls('sb_pin_fails', String(f));
+        if (f >= PIN_MAX_FAILS) { pad.close(); pinLocked = false; toast('Too many wrong PINs. Please log in again.', true); clearLogin(); route(); return; }
+        const left = PIN_MAX_FAILS - f;
+        pad.error('Wrong PIN. ' + left + ' attempt' + (left > 1 ? 's' : '') + ' left');
+      }
+    });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    const c = pinCfg();
+    if (c && hiddenAt && Date.now() - hiddenAt >= (Number(c.after) || 0) * 1000) lockNow();
+    hiddenAt = 0;
+  });
+  // New PIN: enter it twice.
+  function setPinFlow(done) {
+    pinPad({
+      title: 'Set a 4-digit PIN', sub: 'You will enter this PIN whenever you open the app', cancel: () => { },
+      onPin(p1, pad) {
+        if (/^(\d)\1{3}$/.test(p1) || p1 === '1234' || p1 === '4321') return pad.error('Too easy to guess. Choose another PIN');
+        pad.close();
+        pinPad({
+          title: 'Confirm your PIN', sub: 'Enter the same PIN again', cancel: () => { },
+          async onPin(p2, pad2) {
+            if (p1 !== p2) { pad2.close(); toast('PINs did not match. Please try again.', true); return setPinFlow(done); }
+            await pinSave(p1); pad2.close(); done();
+          }
+        });
+      }
+    });
+  }
+  function checkPinFlow(title, done) {
+    pinPad({
+      title: title, sub: 'Enter your current PIN', cancel: () => { },
+      async onPin(pin, pad) { if (await pinOk(pin)) { pad.close(); done(); } else pad.error('Wrong PIN'); }
+    });
+  }
+  function renderAppLock() {
+    const c = pinCfg();
+    let b;
+    if (!c) {
+      b = '<div class="card center" style="padding:22px 16px"><div class="pp-ic" style="margin:0 auto 10px">' + ic('lock', 30) + '</div><b style="font-size:17px">App PIN lock is off</b>' +
+        '<p class="muted" style="margin:8px 0 16px">Turn it on to ask for a 4-digit PIN whenever StaffBook is opened on this phone. Useful if other people use your phone.</p>' +
+        '<button class="btn" id="on">Turn on PIN lock</button></div>';
+    } else {
+      const row = (id, icn, t, sub) => '<button id="' + id + '"><i>' + ic(icn) + '</i><span>' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('right', 18) + '</span></button>';
+      b = '<div class="card" style="padding:12px 14px;display:flex;gap:10px;align-items:center"><span class="pp-on">ON</span><span class="muted">StaffBook asks for your PIN when it is opened on this phone.</span></div>' +
+        '<div class="menu">' + row('ch', 'key', 'Change PIN') +
+        '<label class="pp-sel"><i>' + ic('clock') + '</i><span>Lock again<small>After leaving the app</small></span><select id="af">' + LOCK_AFTER.map(x => '<option value="' + x[0] + '"' + (Number(c.after) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></label>' +
+        '<button id="off"><i style="background:#fde8e8;color:var(--ab)">' + ic('lock') + '</i><span style="color:var(--ab)">Turn off PIN lock</span></button></div>' +
+        '<p class="muted" style="font-size:13px;padding:0 4px">Forgot your PIN? Tap "Forgot PIN?" on the lock screen and log in again with OTP or password. After ' + PIN_MAX_FAILS + ' wrong tries the app logs out by itself.</p>';
+    }
+    page('App PIN lock', b, { back: true, center: true });
+    on('on', () => setPinFlow(() => { toast('PIN lock is on'); renderAppLock(); }));
+    on('ch', () => checkPinFlow('Change PIN', () => setPinFlow(() => { toast('PIN changed'); renderAppLock(); })));
+    on('off', () => checkPinFlow('Turn off PIN lock', () => { ls(PIN_KEY, null); ls('sb_pin_fails', null); toast('PIN lock turned off'); renderAppLock(); }));
+    const af = $('#af'); if (af) af.onchange = () => { const x = pinCfg(); if (!x) return; x.after = Number(af.value); ls(PIN_KEY, JSON.stringify(x)); toast('Saved'); };
+  }
+
+  // ================= INSTALL / START =================
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
   if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+  if (pinCfg()) lockNow();   // ask for PIN before showing anything (data loads in the background meanwhile)
   route();
 })();

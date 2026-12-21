@@ -386,3 +386,30 @@ input:disabled, select:disabled { background: #f1f3f7; color: #6b7280; }
 body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3px; width: 40%; background: var(--blue, #1764f5); z-index: 60; animation: syncbar 1s ease-in-out infinite; }
 @keyframes syncbar { 0% { left: -40%; } 100% { left: 100%; } }
 .updchip { position: fixed; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top)); z-index: 55; border: 0; border-radius: 20px; padding: 9px 16px; background: #1c1f2e; color: #fff; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: pointer; }
+
+/* App PIN lock */
+.pinpad { position: fixed; inset: 0; z-index: 200; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(20px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.pp-top { width: 100%; max-width: 380px; text-align: center; position: relative; padding-top: 30px; }
+.pp-x { position: absolute; left: -6px; top: -6px; background: none; border: 0; padding: 8px; color: #1c1f2e; cursor: pointer; }
+.pp-ic { width: 64px; height: 64px; border-radius: 50%; background: #e8f0fe; color: var(--blue, #1764f5); display: flex; align-items: center; justify-content: center; margin: 0 auto 14px; }
+.pp-top h2 { margin: 0 0 6px; font-size: 22px; }
+.pp-top p { margin: 0; color: #6b7180; font-size: 14px; }
+.pp-dots { display: flex; gap: 18px; justify-content: center; margin: 30px 0 12px; }
+.pp-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #b8bdcc; transition: .12s; }
+.pp-dots i.on { background: var(--blue, #1764f5); border-color: var(--blue, #1764f5); }
+.pp-dots.shake { animation: ppshake .35s; }
+@keyframes ppshake { 25% { transform: translateX(-9px); } 50% { transform: translateX(9px); } 75% { transform: translateX(-5px); } }
+.pp-err { color: #d92d20; font-size: 14px; min-height: 20px; }
+.pp-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 26px; width: 100%; max-width: 300px; }
+.pp-keys button { height: 66px; border-radius: 50%; border: 0; background: #f2f4f8; font-size: 26px; font-weight: 600; color: #1c1f2e; cursor: pointer; }
+.pp-keys button:active { background: #dfe5f1; }
+.pp-keys button[data-k="del"] { background: none; font-size: 24px; }
+.pp-link { background: none; border: 0; color: var(--blue, #1764f5); font-weight: 700; font-size: 15px; padding: 12px; cursor: pointer; }
+.pp-confirm { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
+.pp-confirm > div { background: #fff; width: 100%; border-radius: 18px 18px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.pp-confirm h3 { margin: 0 0 6px; } .pp-confirm p { color: #6b7180; margin: 0 0 16px; }
+.pp-confirm .btn { width: 100%; margin-top: 8px; }
+.pp-on { background: #dcf5e6; color: #146c3a; font-weight: 800; font-size: 12px; padding: 3px 9px; border-radius: 8px; }
+.pp-sel { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #eef0f4; cursor: pointer; }
+.pp-sel > span { flex: 1; display: flex; flex-direction: column; font-weight: 600; } .pp-sel small { font-weight: 400; color: #6b7180; }
+.pp-sel select { border: 1px solid #dfe3ea; border-radius: 8px; padding: 6px 8px; font-size: 14px; background: #fff; width: auto; }
