@@ -195,6 +195,7 @@
       if (v === 'aday') return await renderAttDetail(h[2]);
       if (v === 'acct') return renderAcct();
       if (v === 'applock') return renderAppLock();
+      if (v === 'import') return renderImport();
       if (v === 'pinfo') return await renderInfo('p');
       if (v === 'einfo') return await renderInfo('e');
       if (v === 'bulkpay') return await renderBulkPay();
@@ -1041,7 +1042,7 @@
     let b = '';
     if (j.showPay) b += '<div class="pend"><div class="pt"><div><small>Total Pending</small><b>' + amt(j.total) + '</b></div><button id="rep">Report ' + ic('down', 16) + '</button></div>' +
       '<div class="pb"><button id="plog">Payment Log</button><button id="bulk">Bulk Payment</button></div></div>';
-    if (j.canAdd) b += '<button class="btn big" id="addS">' + ic('useradd') + ' Add Staff</button><div class="gap"></div>';
+    if (j.canAdd) b += '<button class="btn big" id="addS">' + ic('useradd') + ' Add Staff</button><button class="btn ghost" id="impS" style="margin-top:8px">' + ic('download') + ' Import staff from Excel</button><div class="gap"></div>';
     b += '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search Staff"><button class="fb" id="flt">' + ic('filter', 18) + '</button></div>';
     Object.keys(groups).forEach(g => {
       const L = j.list.filter(s => (s.payType || 'monthly') === g);
@@ -1057,7 +1058,7 @@
     $('#q').oninput = e => { filt.q = e.target.value.toLowerCase(); apply(); };
     on('flt', () => ddMenu($('#flt'), [['All staff', () => { filt.t = ''; apply(); }], ['Present', () => { filt.t = 'Present'; apply(); }], ['Not Marked', () => { filt.t = 'Not Marked'; apply(); }], ['Absent', () => { filt.t = 'Absent'; apply(); }], ['Half Day', () => { filt.t = 'Half Day'; apply(); }], ['Weekly Off', () => { filt.t = 'Weekly Off'; apply(); }]]));
     $$('.li').forEach(li => li.onclick = () => go('#/staff/' + li.dataset.id));
-    on('addS', () => go('#/user/new/staff'));
+    on('addS', () => go('#/user/new/staff')); on('impS', () => go('#/import'));
     on('plog', () => go('#/paylog'));
     on('bulk', () => go('#/bulkpay'));
     on('rep', () => go('#/reports'));
@@ -1817,7 +1818,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v5.5</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v5.6</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -1857,6 +1858,85 @@
     }
     page(kind === 'p' ? 'Personal Info' : 'Employment Information', b, { back: true, center: true });
     $$('.isec .ih').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
+  }
+
+
+  // ================= IMPORT STAFF FROM EXCEL =================
+  const IMP_COLS = [
+    ['name', 'Name', 'Shahzaad'], ['mobile', 'Mobile', '7717748326'], ['payType', 'Salary Type', 'Monthly'], ['salary', 'Salary', 15000],
+    ['weekOff', 'Weekly Off', 'Sun'], ['weekOffPaid', 'Weekly Off Paid', 'Yes'], ['shiftStart', 'Shift Start', '10:00 AM'], ['shiftEnd', 'Shift End', '8:00 PM'],
+    ['joinDate', 'Joining Date', '01-04-2025'], ['breakMin', 'Break Minutes', 30], ['selfie', 'Selfie Punch', 'Yes'], ['salaryView', 'Can See Salary', 'Yes'], ['business', 'Business', '']];
+  const IMP_ALIAS = { name: ['name', 'staff name', 'employee name', 'naam'], mobile: ['mobile', 'mobile number', 'phone', 'phone no', 'phone number', 'contact'],
+    payType: ['salary type', 'pay type', 'staff type', 'type'], salary: ['salary', 'salary amount', 'monthly salary', 'wage', 'rate', 'amount'],
+    weekOff: ['weekly off', 'week off', 'weekoff', 'holiday'], weekOffPaid: ['weekly off paid', 'week off paid', 'paid weekly off'],
+    shiftStart: ['shift start', 'in time', 'start time', 'shift in'], shiftEnd: ['shift end', 'out time', 'end time', 'shift out'],
+    joinDate: ['joining date', 'date of joining', 'doj', 'join date'], breakMin: ['break minutes', 'break', 'break time', 'lunch break'],
+    selfie: ['selfie punch', 'selfie', 'selfie attendance'], salaryView: ['can see salary', 'salary view', 'show salary'], business: ['business', 'firm', 'company'] };
+  async function impTemplate() {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const ws = XLSX.utils.aoa_to_sheet([IMP_COLS.map(c => c[1]), IMP_COLS.map(c => c[2]), ['Raju', '9876543210', 'Daily', 400, 'Sun, Sat', 'No', '9:00 AM', '6:00 PM', '15-06-2024', 0, 'No', 'No', '']]);
+    ws['!cols'] = IMP_COLS.map(c => ({ wch: Math.max(12, c[1].length + 2) }));
+    const help = XLSX.utils.aoa_to_sheet([['How to fill (delete the 2 example rows first)'], [''],
+      ['Name', 'Required'], ['Mobile', 'Required – 10 digits'], ['Salary Type', 'Monthly / Daily / Hourly (empty = Monthly)'],
+      ['Salary', 'Required – monthly salary, daily wage or hourly rate'], ['Weekly Off', 'Day names, e.g. Sun   or   Sun, Sat   (empty = no weekly off)'],
+      ['Weekly Off Paid', 'Yes / No (empty = Yes)'], ['Shift Start / Shift End', 'e.g. 10:00 AM and 8:00 PM (empty = no fixed shift)'],
+      ['Joining Date', 'DD-MM-YYYY (optional)'], ['Break Minutes', 'Allowed break, e.g. 30 (0 or empty = no break)'],
+      ['Selfie Punch', 'Yes / No (empty = Yes). Yes = staff can punch with selfie at your geo locations'],
+      ['Can See Salary', 'Yes / No (empty = Yes)'], ['Business', 'Optional – exact business name. Empty = the business chosen in the app']]);
+    help['!cols'] = [{ wch: 24 }, { wch: 80 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Staff'); XLSX.utils.book_append_sheet(wb, help, 'How to fill');
+    XLSX.writeFile(wb, 'StaffBook-staff-import.xlsx');
+  }
+  async function impRead(file) {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const wb = XLSX.read(await file.arrayBuffer());
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
+    let hi = aoa.findIndex(r => r.some(c => /name/i.test(String(c))) && r.some(c => /mobile|phone/i.test(String(c))));
+    if (hi < 0) throw new Error('Could not find the heading row. The sheet needs at least "Name" and "Mobile" columns.');
+    const head = aoa[hi].map(c => String(c).trim().toLowerCase().replace(/\s*\*$/, '').replace(/\s*\(.*\)$/, ''));
+    const map = {};
+    Object.keys(IMP_ALIAS).forEach(k => { const i = head.findIndex(h => IMP_ALIAS[k].indexOf(h) >= 0); if (i >= 0) map[k] = i; });
+    if (map.name === undefined || map.mobile === undefined) throw new Error('"Name" and "Mobile" columns are required.');
+    const rows = aoa.slice(hi + 1).filter(r => r.some(c => String(c).trim() !== '')).map(r => { const o = {}; Object.keys(map).forEach(k => o[k] = r[map[k]]); return o; });
+    return { rows: rows, cols: Object.keys(map).length };
+  }
+  async function renderImport() {
+    const f = curFirm();
+    if (!f || (!isAdmin() && !hasPerm('staff_add'))) return go('#/home');
+    const st = S.imp || (S.imp = { rows: null, res: null, firm: f.id });
+    let b = '<div class="info">Add all your staff in one go.<br>1. Download the StaffBook Excel template.<br>2. Fill one row per staff (copy name, mobile and salary from PagarBook).<br>3. Upload it, check the preview, then tap <b>Add staff</b>.</div>' +
+      '<button class="btn ghost" id="tpl">' + ic('download', 18) + ' Download Excel template</button><div class="gap"></div>' +
+      '<label class="f"><span>Add to business (unless the sheet has a Business column)</span><select id="ifirm">' + firmList().filter(x => x.active).map(x => '<option value="' + esc(x.id) + '"' + (x.id === st.firm ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></label>' +
+      '<button class="btn" id="up">' + ic('layers', 18) + ' Upload filled Excel</button><input type="file" id="upf" accept=".xlsx,.xls,.csv" class="hidden"><div class="gap"></div><div id="impRes"></div>';
+    page('Import Staff', b, { back: true, center: true });
+    on('tpl', () => impTemplate().catch(e => toast(e.message, true)));
+    $('#ifirm').onchange = e => { st.firm = e.target.value; if (st.rows) check(); };
+    on('up', () => $('#upf').click());
+    $('#upf').onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      try { const r = await impRead(file); st.rows = r.rows; if (!st.rows.length) throw new Error('The sheet has no staff rows'); await check(); }
+      catch (er) { toast(er.message, true); }
+    };
+    async function check() {
+      st.res = await api('importStaff', { firmId: st.firm, rows: st.rows, dryRun: true });
+      draw();
+    }
+    function draw(done) {
+      const r = st.res, box = $('#impRes'); if (!box || !r) return;
+      const DOW = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' };
+      box.innerHTML = '<div class="summary"><div><small>Rows</small><b>' + r.rows.length + '</b></div><div><small>' + (done ? 'Added' : 'Ready') + '</small><b style="color:var(--p)">' + (done ? r.added : r.good) + '</b></div><div><small>' + (done ? 'Not added' : 'Need fixing') + '</small><b style="color:var(--ab)">' + (r.rows.length - (done ? r.added : r.good)) + '</b></div></div>' +
+        (!done && r.good ? '<button class="btn" id="go">Add ' + r.good + ' staff</button><div class="muted center" style="margin:6px 0 12px">Rows with problems are skipped. Fix them in Excel and upload again any time – staff already added are skipped automatically.</div>' : '') +
+        (done ? (S.imp = null, '') + '<div class="info">' + r.added + ' staff added. Their login password is <b>12345</b>; they set their own at first login.</div>' : '') +
+        r.rows.map(x => '<div class="card improw ' + (x.added ? 'ok' : x.errors.length ? (x.skip ? 'skip' : 'bad') : 'ok') + '"><div class="ih2"><b>' + esc(x.name || '(no name)') + '</b><small>Row ' + x.row + ' · ' + esc(x.mobile || '–') + '</small></div>' +
+          '<div class="muted" style="font-size:13px">' + esc([DOW[x.payType] + ' ' + (x.salary != null ? rs(x.salary) : ''), x.weekOff ? 'Off: ' + x.weekOff : '', x.shift, x.firm].filter(Boolean).join(' · ')) + '</div>' +
+          (x.errors.length ? '<div class="' + (x.skip ? 'muted' : 'err') + '" style="font-size:13px;margin-top:4px">' + x.errors.map(esc).join('<br>') + '</div>' : '') +
+          (!x.errors.length && x.warn.length ? '<div class="muted" style="font-size:12px;margin-top:4px">Note: ' + x.warn.map(esc).join(', ') + '</div>' : '') + '</div>').join('');
+      on('go', () => confirmBox('Add ' + r.good + ' staff?', 'They will be added to StaffBook with password 12345.', 'Add staff', async () => {
+        try { st.res = await api('importStaff', { firmId: st.firm, rows: st.rows }); draw(true); toast(st.res.added + ' staff added'); }
+        catch (e) { toast(e.message, true); }
+      }));
+    }
+    if (st.res) draw();
   }
 
   // ================= APP PIN LOCK (optional, chosen by each user on their own phone) =================

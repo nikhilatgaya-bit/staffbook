@@ -432,3 +432,9 @@ body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3p
 .slopt { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px; border-bottom: 1px solid #f0f2f6; font-size: 16px; cursor: pointer; }
 .slopt input { width: 20px; height: 20px; accent-color: var(--blue); margin: 0; }
 .slopt.dis { color: #b8bdcc; cursor: default; }
+
+/* Import staff */
+.improw { padding: 10px 12px; margin-bottom: 8px; border-left: 4px solid var(--p); }
+.improw.bad { border-left-color: var(--ab); } .improw.skip { border-left-color: #b8bdcc; opacity: .8; }
+.improw .ih2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.improw .ih2 small { color: #6b7180; font-size: 12px; }
