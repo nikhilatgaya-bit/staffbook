@@ -1137,7 +1137,7 @@
     $$('.macc .mh').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
     $$('.lrow .lh').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
     $$('[data-vd]').forEach(a => a.onclick = () => go('#/mdet/' + userId + '/' + a.dataset.vd));
-    $$('[data-es]').forEach(a => a.onclick = () => go('#/user/' + userId));
+    $$('[data-es]').forEach(a => a.onclick = () => monthSalForm(userId, j.months.find(x => x.month === a.dataset.es), j));
     $$('[data-pay]').forEach(a => a.onclick = e => { e.stopPropagation(); S.mdTab = 'Payments'; go('#/mdet/' + userId + '/' + a.dataset.pay); });
   }
 
@@ -1154,12 +1154,30 @@
     return '<div class="macc' + (open ? ' open' : '') + '"><div class="mh"><b>' + monName(m.month) + (m.locked ? ' 🔒' : '') + '</b><span>' + (open ? '' : amt(m.closing)) + ic(open ? 'up' : 'down', 18) + '</span></div><div class="mb">' +
       '<div class="kv4"><div><small>Due Amount</small><b>' + amt(m.closing) + '</b></div><div><small>Date</small><b>01 ' + mon + "' " + String(p[0]).slice(2) + ' - ' + pad(lastDay) + ' ' + mon + "' " + String(p[0]).slice(2) + '</b></div>' +
       '<div><small>Payable Days</small><b>' + m.payable + '</b></div><div><a data-vd="' + m.month + '">View Details</a></div></div>' +
-      (j.canAdd ? '<a class="link" data-es="1" style="font-size:13px;padding:2px 0">Edit Salary</a>' : '') +
+      (j.canAdd && !m.locked ? '<a class="link" data-es="' + m.month + '" style="font-size:13px;padding:2px 0">Edit Salary</a>' : '') +
+      (m.monthOnly ? ' <span class="badge xtra" style="font-size:11px">Salary changed for this month: ' + rs(m.salary) + '</span>' : '') +
       row('Earnings', r2(m.earned + m.bonus), earnRows) + row('Deductions', m.deductions, dedRows.length ? dedRows : null) +
       row(own ? 'Net Receivable Amount' : 'Net Payable Amount', m.net) + row('Payments', m.payments, null, m.payments > 0) + row(monName(prevM) + ' Closing Balance', m.opening) +
       '</div></div>';
   }
   function r2(x) { return Math.round((Number(x) || 0) * 100) / 100; }
+
+  // "Edit Salary" under a month: changes the salary for THAT month only
+  function monthSalForm(userId, m, j) {
+    if (!m) return;
+    const lbl = { monthly: 'Monthly salary', daily: 'Daily wage', hourly: 'Hourly rate' }[m.payType] || 'Salary';
+    modal('<h3>Edit salary – ' + monName(m.month, true) + '</h3>' +
+      '<div class="muted" style="margin:4px 0 12px">' + esc(lbl) + ' for this month: <b>' + rs(m.salary) + '</b>' + (m.monthOnly ? ' (already changed for this month)' : '') + '</div>' +
+      '<label class="f"><span>New ' + esc(lbl.toLowerCase()) + ' for ' + monName(m.month) + ' (₹)</span><input type="number" id="msv" min="0" step="any" inputmode="decimal" value="' + esc(m.salary) + '"></label>' +
+      '<label class="f"><span>Reason (optional)</span><input type="text" id="msn" maxlength="200" placeholder="e.g. Extra work this month"></label>' +
+      '<div class="info" style="font-size:13px">Only ' + monName(m.month, true) + ' changes. Earlier and later months stay the same. To change the salary from a month onwards, use <b>Edit</b> on the staff profile.</div>' +
+      '<button class="btn" id="mss">Save</button>' + (m.monthOnly ? '<div class="gap"></div><button class="btn ghost" id="msr">Back to normal salary for this month</button>' : '') +
+      '<div class="gap"></div><button class="btn ghost" id="msc">Cancel</button>');
+    on('msc', closeModal);
+    const done = () => { closeModal(); toast('Salary updated for ' + monName(m.month)); renderProfile(userId); };
+    on('mss', async () => { try { await api('setMonthSalary', { userId: userId, month: m.month, salary: val('msv'), note: val('msn') }); done(); } catch (e) { toast(e.message, true); } });
+    on('msr', async () => { try { await api('setMonthSalary', { userId: userId, month: m.month, clear: true }); done(); } catch (e) { toast(e.message, true); } });
+  }
 
   function findMonth(userId, month) {
     const j = S.payCache;
@@ -1912,13 +1930,13 @@
     let b = '<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><small class="muted">Current salary</small><div style="font-size:18px;font-weight:700">' + esc(j.current.type) + ' ' + rs(j.current.salary) + '</div></div>' +
       (g.user.canEdit ? '<button class="btn sm" id="chg" style="width:auto;padding:9px 14px">Change salary</button>' : '') + '</div>';
     b += j.list.length ? '<div class="tline">' + j.list.map(h => {
-      const head = h.first ? 'Starting salary' : (h.to.salary > h.from.salary ? 'Increment' : h.to.salary < h.from.salary ? 'Salary reduced' : 'Salary terms changed');
+      const head = h.monthOnly ? 'Changed for ' + monName(h.effMonth, true) + ' only' : h.first ? 'Starting salary' : (h.to.salary > h.from.salary ? 'Increment' : h.to.salary < h.from.salary ? 'Salary reduced' : 'Salary terms changed');
       const diff = h.first ? '' : (h.to.salary !== h.from.salary ? '<span class="' + (h.to.salary > h.from.salary ? 'up' : 'dn') + '">' + (h.to.salary > h.from.salary ? '+' : '') + rs(h.to.salary - h.from.salary) + pctTxt(h.from.salary, h.to.salary) + '</span>' : '');
       const line = h.first ? esc(h.to.type) + ' ' + rs(h.to.salary) : esc(h.from.type) + ' ' + rs(h.from.salary) + ' → ' + esc(h.to.type) + ' ' + rs(h.to.salary);
       const wop = !h.first && h.from.wop !== h.to.wop ? '<div class="muted" style="font-size:13px">Weekly off: ' + (h.from.wop ? 'Paid' : 'Unpaid') + ' → ' + (h.to.wop ? 'Paid' : 'Unpaid') + '</div>' : '';
       return '<div class="tl-i"><i></i><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + head + '</b>' + diff + '</div>' +
-        '<div style="margin:4px 0">' + line + '</div>' + wop + '<div class="muted" style="font-size:13px">Effective from <b>' + monName(h.effMonth, true) + '</b></div>' +
-        (h.note && !h.first ? '<div style="font-size:13px;margin-top:4px">📝 ' + esc(h.note) + '</div>' : '') +
+        '<div style="margin:4px 0">' + line + '</div>' + wop + (h.monthOnly ? '<div class="muted" style="font-size:13px">Other months not affected</div>' : '<div class="muted" style="font-size:13px">Effective from <b>' + monName(h.effMonth, true) + '</b></div>') +
+        (h.note && (!h.first || h.monthOnly) ? '<div style="font-size:13px;margin-top:4px">📝 ' + esc(h.note) + '</div>' : '') +
         '<div class="muted" style="font-size:12px;margin-top:4px">By ' + esc(h.by) + ' · ' + esc(String(h.at).slice(0, 16)) + '</div></div></div>';
     }).join('') + '</div>' : emptyState('No salary changes recorded yet');
     page('Salary History', b, { back: true, center: true, sub: g.user.name });
