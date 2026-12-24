@@ -476,3 +476,11 @@ body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3p
 .tplsel select { font-weight: 600; }
 .aslist { max-height: 50vh; overflow: auto; }
 .frule .row2 { grid-template-columns: 96px 1fr; }
+.pogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.pogrid > div { background: #fff; border-radius: 12px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.pogrid small { display: block; color: #6b7180; font-size: 12px; } .pogrid b { font-size: 16px; }
+.pogrid .hl { background: #e8f0fe; } .pogrid .hl b { color: var(--blue); }
+.porow { display: flex; align-items: center; gap: 8px; border-top: 1px solid #f0f2f6; }
+.porow .pa { width: 96px; padding: 7px 8px; border: 1px solid #d6dbe6; border-radius: 8px; font-size: 14px; text-align: right; }
+.porow .red { color: var(--ab); } .porow .green { color: var(--p); }
+.actr { padding: 10px 12px; margin-bottom: 8px; }

@@ -204,6 +204,9 @@
       if (v === 'salaccess') return await renderSalAccess();
       if (v === 'usage') return await renderUsage();
       if (v === 'messages') return await renderMessages();
+      if (v === 'backups') return await renderBackups();
+      if (v === 'activity') return await renderActivity();
+      if (v === 'payout') return await renderPayout();
       if (v === 'pinfo') return await renderInfo('p');
       if (v === 'einfo') return await renderInfo('e');
       if (v === 'bulkpay') return await renderBulkPay();
@@ -1630,7 +1633,10 @@
         (isAdmin() ? row('ho', 'cal', 'Holiday List', 'Festival holidays, paid automatically') : '') +
         (isAdmin() || hasPerm('staff_edit') ? row('sa', 'wallet', 'Salary Details Access', 'What staff can see in their app') : '') +
         (hasPerm('staff_view') ? row('us', 'phone', 'Staff App Usage', 'Who is using the app, invite others') : '') +
-        (isAdmin() ? row('bm', 'send', 'Broadcast Messages', 'Send a notice to all staff') : '') + '</div>';
+        (isAdmin() ? row('bm', 'send', 'Broadcast Messages', 'Send a notice to all staff') : '') +
+        (hasPerm('pay_view') ? row('po', 'wallet', 'Payout Sheet', 'Month-end salary to pay, Excel, pay all') : '') + '</div>';
+      b += '<div class="sec">Security &amp; records</div><div class="menu">' + (isAdmin() ? row('al', 'report', 'Activity Log', 'Who changed what, and when') : '') +
+        (m.role === 'mainadmin' ? row('bu', 'layers', 'Backups', 'Weekly copy of all data in Google Drive') : '') + '</div>';
     }
     b += '<div class="menu"><button id="lo"><i style="background:#fde8e8;color:var(--ab)">' + ic('logout') + '</i><span style="color:var(--ab)">Log out</span></button></div>' +
       '<div class="credit">' + esc(APP) + ' · Developed by : Nikhil</div>';
@@ -1640,7 +1646,7 @@
     on('fi', () => go('#/firms')); on('tm', () => go('#/team')); on('lo2', () => go('#/locations')); on('ks', () => go('#/kiosks'));
     on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings'));
     on('t1', () => go('#/templates/shift')); on('t2', () => go('#/templates/att')); on('t3', () => go('#/templates/fine'));
-    on('ho', () => go('#/holidays')); on('sa', () => go('#/salaccess')); on('us', () => go('#/usage')); on('bm', () => go('#/messages'));
+    on('ho', () => go('#/holidays')); on('po', () => go('#/payout')); on('al', () => go('#/activity')); on('bu', () => go('#/backups')); on('sa', () => go('#/salaccess')); on('us', () => go('#/usage')); on('bm', () => go('#/messages'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
     on('np', async () => {
       try {
@@ -1878,9 +1884,9 @@
     const m = S.me;
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
-      '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.0</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
-    on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
+      '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
+      '<div class="center muted" style="margin-top:18px">App Version: v6.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+    on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
 
@@ -2175,6 +2181,87 @@
     });
   }
 
+  // ================= BACKUPS (main admin) =================
+  async function renderBackups() {
+    if (S.me.role !== 'mainadmin') return go('#/home');
+    const j = await api('listBackups');
+    let b = '<div class="info">A full copy of the StaffBook Google Sheet is saved every Sunday night in your Google Drive folder "' + esc(APP) + ' Backups". The last ' + j.keep + ' copies are kept; older ones go to the Drive trash.</div>' +
+      '<button class="btn" id="bk">' + ic('layers', 18) + ' Make a backup now</button><div class="gap"></div>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(j.folderUrl) + '">Open backup folder in Drive</a><div class="sec">Backups</div>';
+    b += j.list.map(x => '<a class="li" target="_blank" rel="noopener" href="' + esc(x.url) + '" style="text-decoration:none;color:inherit"><div class="av">' + ic('layers', 18) + '</div><div class="t"><b>' + esc(x.at) + '</b><small>' + esc(x.name) + '</small></div>' + ic('right', 18) + '</a>').join('') || emptyState('No backups yet');
+    page('Backups', b, { back: true, center: true });
+    on('bk', async () => { try { await api('backupNow'); toast('Backup saved in Google Drive'); renderBackups(); } catch (e) { toast(e.message, true); } });
+  }
+
+  // ================= ACTIVITY LOG (admins) =================
+  async function renderActivity() {
+    if (!isAdmin()) return go('#/home');
+    const st = S.act || (S.act = { from: addDaysStr(todayStr(), -6), to: todayStr(), kind: '', firm: curFirm() ? curFirm().id : '' });
+    const j = await api('auditLog', { from: st.from, to: st.to, kind: st.kind, firmId: st.firm });
+    const K = [['', 'All'], ['att', 'Attendance'], ['pay', 'Salary & payments'], ['staff', 'Staff'], ['login', 'Logins']];
+    let b = '<div class="row2"><label class="f"><span>From</span><input type="date" id="af" value="' + st.from + '" max="' + todayStr() + '"></label><label class="f"><span>To</span><input type="date" id="at" value="' + st.to + '" max="' + todayStr() + '"></label></div>' +
+      '<label class="f"><span>Business</span><select id="afm"><option value="">All businesses</option>' + firmList().map(f => '<option value="' + esc(f.id) + '"' + (f.id === st.firm ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></label>' +
+      '<div class="chips">' + K.map(k => '<button data-k="' + k[0] + '" class="' + (st.kind === k[0] ? 'on' : '') + '">' + k[1] + '</button>').join('') + '</div>' +
+      '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="aq" placeholder="Search name or action"></div>';
+    let day = '';
+    b += j.list.map(e => {
+      const d = String(e.ts).slice(0, 10);
+      const head = d !== day ? '<div class="sec">' + niceDate(d) + '</div>' : ''; day = d;
+      return head + '<div class="card actr" data-n="' + esc((e.text + ' ' + e.who + ' ' + e.by).toLowerCase()) + '"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(e.who || e.by) + '</b><small class="muted">' + esc(String(e.ts).slice(11, 16)) + '</small></div>' +
+        '<div style="margin:3px 0">' + esc(e.text) + (e.date ? ' <span class="muted">(' + esc(niceDate(e.date)) + ')</span>' : '') + '</div><small class="muted">By ' + esc(e.by) + '</small></div>';
+    }).join('') || emptyState('Nothing recorded in these dates');
+    if (j.more) b += '<div class="muted center" style="margin:10px 0">Showing the latest 400 – choose fewer days to see older ones.</div>';
+    page('Activity Log', b, { back: true, center: true });
+    const re = () => { st.from = val('af') || st.from; st.to = val('at') || st.to; st.firm = $('#afm').value; renderActivity(); };
+    ['af', 'at', 'afm'].forEach(i => $('#' + i).onchange = re);
+    $$('.chips [data-k]').forEach(x => x.onclick = () => { st.kind = x.dataset.k; renderActivity(); });
+    $('#aq').oninput = e => { const q = e.target.value.toLowerCase(); $$('.actr').forEach(c => c.classList.toggle('hidden', c.dataset.n.indexOf(q) < 0)); };
+  }
+  function addDaysStr(d, n) { const p = d.split('-').map(Number); const x = new Date(p[0], p[1] - 1, p[2] + n); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
+
+  // ================= MONTH-END PAYOUT SHEET =================
+  async function renderPayout() {
+    const f = curFirm(); if (!f || !hasPerm('pay_view')) return go('#/home');
+    if (!S.poMonth) { const p = todayStr().slice(0, 7).split('-').map(Number); S.poMonth = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1); }
+    const j = await api('payoutSheet', { firmId: f.id, month: S.poMonth });
+    const cm = todayStr().slice(0, 7);
+    const T = j.totals;
+    let b = '<div class="fysel"><button id="mP">' + ic('left') + '</button><span>' + monName(j.month, true) + (j.locked ? ' 🔒' : '') + '</span><button id="mN"' + (j.month >= cm ? ' disabled' : '') + '>' + ic('right') + '</button></div>' +
+      '<div class="pogrid"><div><small>Earnings</small><b>' + rs(T.earned) + '</b></div><div><small>Deductions</small><b>' + rs(T.deductions) + '</b></div><div><small>Paid</small><b>' + rs(T.paid) + '</b></div><div class="hl"><small>To pay</small><b>' + rs(T.balance) + '</b></div></div>' +
+      '<div class="row2" style="margin-bottom:10px"><button class="btn ghost" id="xl">' + ic('download', 18) + ' Excel</button>' + (j.canPay ? '<button class="btn" id="pay" disabled>Pay selected</button>' : '<span></span>') + '</div>' +
+      '<div class="card" style="padding:4px 12px">' + (j.canPay ? '<label class="chk"><input type="checkbox" id="pall"> <b>Select all with balance</b></label>' : '') +
+      j.list.map(x => '<div class="porow"><label class="chk" style="border:0;flex:1;min-width:0">' + (j.canPay ? '<input type="checkbox" class="pc" value="' + esc(x.id) + '"' + (x.balance > 0 ? '' : ' disabled') + '> ' : '') +
+        '<span style="min-width:0"><b>' + esc(x.name) + '</b><small class="muted" style="display:block">' + x.days + ' days · earned ' + rs(x.earned) + (x.deductions ? ' · ded ' + rs(x.deductions) : '') + (x.paid ? ' · paid ' + rs(x.paid) : '') + '</small></span></label>' +
+        (j.canPay && x.balance > 0 ? '<input type="number" class="pa" data-u="' + esc(x.id) + '" value="' + x.balance + '" min="0" step="any">' : '<b class="' + (x.balance > 0 ? 'red' : 'green') + '" style="white-space:nowrap">' + amt(x.balance) + '</b>') + '</div>').join('') + '</div>' +
+      (j.list.length ? '' : emptyState('No staff')) + '<div class="muted" style="font-size:13px;margin:8px 2px">"To pay" = previous balance + this month\'s earnings − deductions − payments already made.</div>';
+    page('Payout Sheet', b, { back: true, center: true, sub: f.name });
+    on('mP', () => { const p = S.poMonth.split('-').map(Number); S.poMonth = p[1] === 1 ? (p[0] - 1) + '-12' : p[0] + '-' + pad(p[1] - 1); renderPayout(); });
+    on('mN', () => { const p = S.poMonth.split('-').map(Number); S.poMonth = p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + pad(p[1] + 1); renderPayout(); });
+    const sel = () => $$('.pc:checked').map(x => ({ userId: x.value, amount: Number(($('.pa[data-u="' + x.value + '"]') || {}).value || 0) })).filter(x => x.amount > 0);
+    const cnt = () => { const s2 = sel(); const t = s2.reduce((a, x) => a + x.amount, 0); if ($('#pay')) { $('#pay').disabled = !s2.length; $('#pay').textContent = s2.length ? 'Pay ' + s2.length + ' · ' + rs(t) : 'Pay selected'; } };
+    $$('.pc').forEach(x => x.onchange = cnt); $$('.pa').forEach(x => x.oninput = cnt);
+    if ($('#pall')) $('#pall').onchange = e => { $$('.pc').forEach(x => { if (!x.disabled) x.checked = e.target.checked; }); cnt(); };
+    on('pay', () => {
+      const items = sel(); const tot = items.reduce((a, x) => a + x.amount, 0);
+      modal('<h3>Pay ' + items.length + ' staff · ' + rs(tot) + '</h3><label class="f"><span>Payment mode</span><select id="pm"><option value="cash">Cash</option><option value="upi">UPI</option></select></label>' +
+        '<label class="f"><span>Payment date</span><input type="date" id="pd" value="' + todayStr() + '" max="' + todayStr() + '"></label><label class="f"><span>Note</span><input type="text" id="pn" value="Salary ' + monName(j.month) + '"></label>' +
+        '<button class="btn" id="py">Mark as paid</button><div class="gap"></div><button class="btn ghost" id="pc2">Cancel</button>');
+      on('pc2', closeModal);
+      on('py', async () => { try { const r = await api('bulkPay', { firmId: f.id, items: items, mode: $('#pm').value, date: val('pd'), note: val('pn') }); closeModal(); toast('Paid ' + r.count + ' staff · ' + rs(r.total)); renderPayout(); } catch (e) { toast(e.message, true); } });
+    });
+    on('xl', async () => {
+      try {
+        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+        const rows = [['Payout sheet – ' + f.name + ' – ' + monName(j.month, true)], [], ['Name', 'Mobile', 'Pay type', 'Payable days', 'Earnings', 'Deductions', 'Net for month', 'Previous balance', 'Paid', 'To pay']]
+          .concat(j.list.map(x => [x.name, x.mobile, x.payType, x.days, x.earned, x.deductions, x.net, x.opening, x.paid, x.balance]))
+          .concat([[], ['Total', '', '', '', T.earned, T.deductions, T.net, '', T.paid, T.balance]]);
+        const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 22 }, { wch: 12 }, { wch: 9 }, { wch: 8 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 11 }];
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Payout');
+        XLSX.writeFile(wb, 'Payout-' + f.name.replace(/[^A-Za-z0-9]+/g, '-') + '-' + j.month + '.xlsx');
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+
   // ================= IMPORT STAFF FROM EXCEL =================
   const IMP_COLS = [
     ['name', 'Name', 'Shahzaad'], ['mobile', 'Mobile', '7717748326'], ['payType', 'Salary Type', 'Monthly'], ['salary', 'Salary', 15000],
@@ -2251,6 +2338,94 @@
       }));
     }
     if (st.res) draw();
+  }
+
+  // ================= HINDI FOR THE STAFF APP (chosen by each staff on their phone) =================
+  const HI = {
+    'Attendance': 'हाज़िरी', 'Attendance Detail': 'हाज़िरी विवरण', 'Attendance Summary': 'हाज़िरी सारांश', 'Attendance & Salary': 'हाज़िरी और वेतन',
+    'Present': 'उपस्थित', 'Absent': 'अनुपस्थित', 'Half Day': 'आधा दिन', 'Leave': 'छुट्टी', 'Paid Leave': 'सवेतन छुट्टी', 'Weekly Off': 'साप्ताहिक छुट्टी',
+    'Not marked': 'दर्ज नहीं', 'Not Marked': 'दर्ज नहीं', 'Fine': 'जुर्माना', 'Fines': 'जुर्माने', 'Today': 'आज', 'Worked': 'काम के घंटे', 'Pending': 'बाकी',
+    'Punch In': 'पंच इन', 'Punch Out': 'पंच आउट', 'Break Start': 'ब्रेक शुरू', 'Break End': 'ब्रेक ख़त्म', 'Lunch Break': 'लंच ब्रेक', 'Mark Attendance': 'हाज़िरी लगाएं',
+    'Punch outside location – waiting for manager approval': 'लोकेशन से बाहर पंच – मैनेजर की मंज़ूरी बाकी', 'Outside location': 'लोकेशन से बाहर',
+    'Pending approval': 'मंज़ूरी बाकी', 'Approved': 'मंज़ूर', 'Rejected': 'अस्वीकार', 'Submit': 'जमा करें', 'Retake': 'दोबारा लें', 'Submitting…': 'जमा हो रहा है…',
+    'Camera': 'कैमरा', 'Location': 'लोकेशन', 'Getting location…': 'लोकेशन ली जा रही है…', 'Waiting for location…': 'लोकेशन का इंतज़ार…',
+    'To continue, please allow the access to the following': 'आगे बढ़ने के लिए इनकी अनुमति दें', 'OKAY': 'ठीक है', 'CANCEL': 'रद्द करें',
+    'Could not get location – turn on GPS and tap ⟳': 'लोकेशन नहीं मिली – GPS चालू करके ⟳ दबाएं', 'Could not get location. Turn on GPS.': 'लोकेशन नहीं मिली। GPS चालू करें।',
+    'Location permission denied – allow location and tap ⟳': 'लोकेशन की अनुमति नहीं – अनुमति देकर ⟳ दबाएं', 'Location permission denied.': 'लोकेशन की अनुमति नहीं है।',
+    'Camera not allowed. Allow camera access for this app in Chrome settings.': 'कैमरा की अनुमति नहीं। Chrome सेटिंग्स में कैमरा की अनुमति दें।',
+    'Home': 'होम', 'Settings': 'सेटिंग्स', 'Messages': 'संदेश', 'No messages yet': 'अभी कोई संदेश नहीं', 'Notifications': 'सूचनाएं',
+    'Salary Overview': 'वेतन विवरण', 'Salary Slips': 'वेतन पर्ची', 'Salary Slip': 'वेतन पर्ची', 'Loan': 'लोन', 'Loans': 'लोन', 'Advances': 'एडवांस', 'Advance': 'एडवांस',
+    'Earnings': 'कमाई', 'Deductions': 'कटौती', 'Payments': 'भुगतान', 'Payment': 'भुगतान', 'Net Receivable Amount': 'कुल मिलने वाली राशि', 'Net Payable Amount': 'कुल देय राशि',
+    'Due Amount': 'बकाया राशि', 'Payable Days': 'वेतन वाले दिन', 'View Details': 'विवरण देखें', 'Closing Balance': 'अंतिम बकाया', 'Date': 'तारीख', 'Amount': 'राशि',
+    'Bonus / additions': 'बोनस / अतिरिक्त', 'Advance recovery': 'एडवांस वसूली', 'Loan EMI': 'लोन किस्त', 'Other deductions': 'अन्य कटौती', 'Outstanding': 'बाकी',
+    'Monthly EMI': 'मासिक किस्त', 'No advances': 'कोई एडवांस नहीं', 'No loans': 'कोई लोन नहीं', 'No salary slips yet': 'अभी कोई वेतन पर्ची नहीं', 'No salary yet': 'अभी कोई वेतन नहीं',
+    'Full Slip': 'पूरी पर्ची', 'Summary': 'सारांश', 'Select year': 'साल चुनें', 'Select Month': 'महीना चुनें', 'Select Year': 'साल चुनें', 'Share': 'शेयर करें', 'Download': 'डाउनलोड',
+    'Salary slip downloaded': 'वेतन पर्ची डाउनलोड हो गई', 'Loading slip…': 'पर्ची खुल रही है…', 'Records': 'रिकॉर्ड', 'Time': 'समय',
+    'Account Settings': 'खाता सेटिंग्स', 'Personal Info': 'व्यक्तिगत जानकारी', 'Personal Information': 'व्यक्तिगत जानकारी', 'Employment Information': 'नौकरी की जानकारी',
+    'Profile Information': 'प्रोफ़ाइल जानकारी', 'Logout': 'लॉग आउट', 'Log out': 'लॉग आउट', 'Log out?': 'लॉग आउट करें?', 'Name': 'नाम', 'Contact Number': 'मोबाइल नंबर',
+    'Staff ID': 'स्टाफ़ आईडी', 'Role': 'पद', 'Staff': 'स्टाफ़', 'Business': 'कंपनी', 'Joining Date': 'जॉइनिंग तारीख', 'Shift': 'शिफ्ट', 'Salary Type': 'वेतन का प्रकार',
+    'Monthly': 'मासिक', 'Daily': 'दैनिक', 'Hourly': 'प्रति घंटा', 'Selfie Attendance': 'सेल्फ़ी हाज़िरी', 'Not Added': 'नहीं जोड़ा', 'Yes': 'हाँ', 'Off': 'बंद', 'Common Shift': 'सामान्य शिफ्ट',
+    'Change password': 'पासवर्ड बदलें', 'App PIN lock': 'ऐप पिन लॉक', 'Attendance reminders': 'हाज़िरी रिमाइंडर', 'Turn on / send a test notification': 'चालू करें / टेस्ट सूचना भेजें',
+    'Install app on this phone': 'इस फ़ोन पर ऐप इंस्टॉल करें', 'Language / भाषा': 'भाषा / Language',
+    'Current password': 'मौजूदा पासवर्ड', 'New password (min 6 characters)': 'नया पासवर्ड (कम से कम 6 अक्षर)', 'Confirm new password': 'नया पासवर्ड दोबारा लिखें', 'Save password': 'पासवर्ड सेव करें',
+    'Set your password': 'अपना पासवर्ड बनाएं', 'Password saved': 'पासवर्ड सेव हो गया', 'Passwords do not match': 'पासवर्ड मेल नहीं खाते',
+    'App PIN lock is off': 'ऐप पिन लॉक बंद है', 'Turn on PIN lock': 'पिन लॉक चालू करें', 'Turn off PIN lock': 'पिन लॉक बंद करें', 'Change PIN': 'पिन बदलें',
+    'Enter your PIN': 'अपना पिन डालें', 'Set a 4-digit PIN': '4 अंकों का पिन बनाएं', 'Confirm your PIN': 'पिन दोबारा डालें', 'Enter the same PIN again': 'वही पिन फिर से डालें',
+    'Enter your current PIN': 'मौजूदा पिन डालें', 'Forgot PIN?': 'पिन भूल गए?', 'Wrong PIN': 'गलत पिन', 'PIN lock is on': 'पिन लॉक चालू है', 'PIN changed': 'पिन बदल गया',
+    'PIN lock turned off': 'पिन लॉक बंद हो गया', 'Too easy to guess. Choose another PIN': 'बहुत आसान पिन है। दूसरा चुनें', 'PINs did not match. Please try again.': 'पिन मेल नहीं खाए। फिर से कोशिश करें।',
+    'Enter your 4-digit PIN to open StaffBook': 'StaffBook खोलने के लिए 4 अंकों का पिन डालें', 'You will enter this PIN whenever you open the app': 'ऐप खोलते समय यह पिन डालना होगा',
+    'Too many wrong PINs. Please log in again.': 'कई बार गलत पिन। फिर से लॉगिन करें।', 'Cancel': 'रद्द करें', 'Save': 'सेव करें', 'Saved': 'सेव हो गया', 'Delete': 'हटाएं',
+    'Mobile number': 'मोबाइल नंबर', 'Password': 'पासवर्ड', 'Login': 'लॉगिन', 'Get OTP on WhatsApp': 'WhatsApp पर OTP पाएं', 'Login with password instead': 'पासवर्ड से लॉगिन करें',
+    'Login with OTP': 'OTP से लॉगिन करें', 'Login with password': 'पासवर्ड से लॉगिन करें', 'Verify & Login': 'जाँचें और लॉगिन करें', 'Resend OTP': 'OTP दोबारा भेजें', 'Forgot password?': 'पासवर्ड भूल गए?',
+    'Reminders turned on': 'रिमाइंडर चालू हो गए', 'Reminders are on. A test notification is on its way.': 'रिमाइंडर चालू हैं। एक टेस्ट सूचना आ रही है।',
+    'Notifications are blocked for this app. Allow them in Chrome site settings.': 'इस ऐप की सूचनाएं बंद हैं। Chrome साइट सेटिंग्स में चालू करें।',
+    '🔕 Reminders are blocked. Allow notifications for this app in Chrome → ⋮ → Settings → Site settings → Notifications.': '🔕 रिमाइंडर बंद हैं। Chrome → ⋮ → Settings → Site settings → Notifications में इस ऐप की सूचनाएं चालू करें।',
+    'Salary details are not enabled for you': 'आपके लिए वेतन विवरण चालू नहीं है', 'The salary slip for this month is not available yet': 'इस महीने की वेतन पर्ची अभी उपलब्ध नहीं है',
+    'Cannot reach server. Check your internet.': 'सर्वर से संपर्क नहीं हुआ। इंटरनेट जाँचें।', 'Loading...': 'लोड हो रहा है...', 'Loading…': 'लोड हो रहा है…', 'Developed by : Nikhil': 'Developed by : Nikhil',
+    'Monday': 'सोमवार', 'Tuesday': 'मंगलवार', 'Wednesday': 'बुधवार', 'Thursday': 'गुरुवार', 'Friday': 'शुक्रवार', 'Saturday': 'शनिवार', 'Sunday': 'रविवार'
+  };
+  const HI_MON = { Jan: 'जन', Feb: 'फ़र', Mar: 'मार्च', Apr: 'अप्रै', May: 'मई', Jun: 'जून', Jul: 'जुला', Aug: 'अग', Sep: 'सित', Oct: 'अक्टू', Nov: 'नव', Dec: 'दिस' };
+  const HI_DAY = { Sun: 'रवि', Mon: 'सोम', Tue: 'मंगल', Wed: 'बुध', Thu: 'गुरु', Fri: 'शुक्र', Sat: 'शनि' };
+  const HI_RX = [
+    [/^Hello,$/, 'नमस्ते,'], [/^Welcome back, (.+)$/, 'फिर से स्वागत है, $1'], [/^From (.+)$/, 'भेजने वाले: $1'], [/^Holiday \((.+)\)$/, 'छुट्टी ($1)'],
+    [/^Shift (.+)$/, 'शिफ्ट $1'], [/^Break used: (\d+)h (\d+)m of (\d+) min allowed$/, 'ब्रेक: $1 घं $2 मि ($3 मि की अनुमति)'], [/^By (.+) on (.+)$/, '$1 द्वारा, $2'],
+    [/^(Punch In|Punch Out|Break Start|Break End) (\d{1,2}:\d{2}) ?(.*)$/, (m, a, b, c) => HI[a] + ' ' + b + (c ? ' ' + c : '')],
+    [/^Wrong PIN\. (\d+) attempts? left$/, 'गलत पिन। $1 मौके बाकी'], [/^(.+) \(Paid\)$/, '$1 (सवेतन)'], [/^(.+) \(Unpaid\)$/, '$1 (बिना वेतन)'],
+    [/^Holiday \+ (Present|Half Day)$/, (m, a) => 'छुट्टी + ' + HI[a]], [/^Weekly Off \+ (Present|Half Day)$/, (m, a) => 'साप्ताहिक छुट्टी + ' + HI[a]],
+    [/^(.+) Closing Balance$/, '$1 अंतिम बकाया'], [/^Basic \((.+) payable days\)$/, 'मूल वेतन ($1 वेतन वाले दिन)'], [/^App Version: (.+)$/, 'ऐप वर्ज़न: $1']
+  ];
+  function hiDates(t) {
+    if (!/\d/.test(t) || !/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Sun|Mon|Tue|Wed|Thu|Fri|Sat|Hrs|am|pm)\b/.test(t) || t.length > 60) return null;
+    return t.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, m => HI_MON[m]).replace(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b/g, m => HI_DAY[m])
+      .replace(/\bHrs\b/g, 'घंटे').replace(/\bam\b/g, 'सुबह').replace(/\bpm\b/g, 'शाम').replace(/\bAM\b/g, 'सुबह').replace(/\bPM\b/g, 'शाम');
+  }
+  function hiText(t) {
+    const k = t.trim();
+    if (!k || !/[A-Za-z]/.test(k)) return null;
+    if (HI[k]) return t.replace(k, HI[k]);
+    for (const r of HI_RX) if (r[0].test(k)) return t.replace(k, k.replace(r[0], r[1]));
+    const d = hiDates(k); return d && d !== k ? t.replace(k, d) : null;
+  }
+  const hindiOn = () => ls('sb_lang') === 'hi' && (!S.me || S.me.role === 'staff');
+  function hiWalk(root) {
+    if (!hindiOn() || !root) return;
+    if (root.nodeType === 3) { const x = hiText(root.nodeValue); if (x !== null && x !== root.nodeValue) root.nodeValue = x; return; }
+    if (root.nodeType !== 1 || /^(SCRIPT|STYLE|TEXTAREA)$/.test(root.tagName)) return;
+    if (root.placeholder) { const x = hiText(root.placeholder); if (x) root.placeholder = x; }
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n;
+    while ((n = w.nextNode())) {
+      if (n.nodeType === 3) { if (n.parentElement && n.parentElement.closest('textarea,script,style,.msgc div')) continue; const x = hiText(n.nodeValue); if (x !== null && x !== n.nodeValue) n.nodeValue = x; }
+      else if (n.placeholder) { const x = hiText(n.placeholder); if (x) n.placeholder = x; }
+    }
+  }
+  new MutationObserver(ms => { if (!hindiOn()) return; ms.forEach(m => { if (m.type === 'characterData') hiWalk(m.target); else m.addedNodes.forEach(hiWalk); }); })
+    .observe(document.body, { childList: true, subtree: true, characterData: true });
+  function langSheet() {
+    const cur = ls('sb_lang') === 'hi' ? 'hi' : 'en';
+    modal('<h3>Language / भाषा</h3>' + [['en', 'English'], ['hi', 'हिन्दी (Hindi)']].map(o => '<label class="lvopt"><input type="radio" name="lng" value="' + o[0] + '"' + (o[0] === cur ? ' checked' : '') + '><span><b>' + o[1] + '</b></span></label>').join('') +
+      '<div class="gap"></div><button class="btn" id="lgs">OK</button>');
+    on('lgs', () => { const v = $('input[name=lng]:checked').value; ls('sb_lang', v === 'hi' ? 'hi' : null); closeModal(); route(); });
   }
 
   // ================= APP PIN LOCK (optional, chosen by each user on their own phone) =================
