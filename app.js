@@ -196,6 +196,14 @@
       if (v === 'acct') return renderAcct();
       if (v === 'applock') return renderAppLock();
       if (v === 'import') return renderImport();
+      if (v === 'salhist') return await renderSalHist(h[2]);
+      if (v === 'kyc') return await renderKyc(h[2]);
+      if (v === 'templates') return await renderTemplates(h[2]);
+      if (v === 'tpl') return await renderTplForm(h[2], h[3]);
+      if (v === 'holidays') return await renderHolidays();
+      if (v === 'salaccess') return await renderSalAccess();
+      if (v === 'usage') return await renderUsage();
+      if (v === 'messages') return await renderMessages();
       if (v === 'pinfo') return await renderInfo('p');
       if (v === 'einfo') return await renderInfo('e');
       if (v === 'bulkpay') return await renderBulkPay();
@@ -489,6 +497,12 @@
     let locs = [];
     try { locs = (await api('listLocations', {}, true)).locations.filter(l => l.active || (u.locations || []).indexOf(l.id) >= 0); } catch (_) { }
     u.locations = u.locations || [];
+    let tpls = [];
+    if (u.firmId) try { tpls = (await api('listTemplates', { firmId: u.firmId }, true)).list; } catch (_) { }
+    if (u.salaryView === true) u.salaryView = 'all'; if (u.salaryView === false || !u.salaryView) u.salaryView = 'none';
+    const tplSel = (kind, cur, none, label) => { const L = tpls.filter(t => t.kind === kind); return '<label class="f tplsel"><span>' + label + '</span><select id="' + kind + 'Tpl"' + dis + '><option value="">' + none + '</option>' +
+      L.map(t => '<option value="' + esc(t.id) + '"' + (t.id === cur ? ' selected' : '') + '>' + esc(t.name) + (kind === 'shift' ? ' (' + t12(t.data.start) + ' – ' + t12(t.data.end) + ')' : '') + '</option>').join('') + '</select>' +
+      (L.length ? '' : '<small class="muted">No ' + label.toLowerCase() + ' templates yet' + (isAdmin() ? ' – make them in Settings' : '') + '</small>') + '</label>'; };
     const isMainSelf = u.role === 'mainadmin';
     const ro = !u.canEdit;
     const dis = ro ? ' disabled' : '';
@@ -527,17 +541,22 @@
       '<div class="row2"><label class="f"><span>Pay type</span><select id="payType"' + dis + '>' +
         [['monthly', 'Monthly'], ['daily', 'Daily'], ['hourly', 'Hourly']].map(p => '<option value="' + p[0] + '"' + (p[0] === u.payType ? ' selected' : '') + '>' + p[1] + '</option>').join('') + '</select></label>' +
       '<label class="f"><span id="salLbl">Salary (₹)</span><input type="number" id="salary" min="0" step="any" inputmode="decimal" value="' + esc(u.salary) + '"' + dis + '></label></div>' +
+      '<div id="effBox" class="effbox hidden"><b>Salary change</b><div class="row2"><label class="f"><span>New salary applies from</span><input type="month" id="effMonth" value="' + todayStr().slice(0, 7) + '"></label>' +
+        '<label class="f"><span>Reason (optional)</span><input type="text" id="salNote" maxlength="200" placeholder="e.g. Annual increment"></label></div><small class="muted">Months before this keep the old salary. It is saved in Salary History.</small></div>' +
       '<label class="f"><span>Joining date</span><input type="date" id="joinDate" value="' + esc(u.joinDate) + '"' + dis + '></label>' +
-      '<div class="row2"><label class="f"><span>Shift start</span><input type="time" id="shiftStart" value="' + esc(u.shiftStart) + '"' + dis + '></label>' +
-      '<label class="f"><span>Shift end</span><input type="time" id="shiftEnd" value="' + esc(u.shiftEnd) + '"' + dis + '></label></div>' +
+      tplSel('shift', u.shiftTpl, 'Custom timing', 'Shift') +
+      '<div id="shiftRow"><div class="row2"><label class="f"><span>Shift start</span><input type="time" id="shiftStart" value="' + esc(u.shiftStart) + '"' + dis + '></label>' +
+      '<label class="f"><span>Shift end</span><input type="time" id="shiftEnd" value="' + esc(u.shiftEnd) + '"' + dis + '></label></div></div>' +
       '<label class="f"><span>Weekly off day(s)</span><div class="days">' + DAYS.map((d, i) => '<label><input type="checkbox" class="wo" value="' + i + '"' + (u.weekOff.indexOf(String(i)) >= 0 ? ' checked' : '') + dis + '><span>' + d + '</span></label>').join('') + '</div></label>' +
       '<label class="chk"><input type="checkbox" id="weekOffPaid"' + (u.weekOffPaid ? ' checked' : '') + dis + '> Week off is paid</label>' +
-      '<label class="chk"><input type="checkbox" id="salaryView"' + (u.salaryView ? ' checked' : '') + dis + '> Can see own salary details &amp; slips</label>' +
+      '<label class="f" style="margin-top:10px"><span>Salary details access (staff app)</span><select id="salaryView"' + dis + '>' + SAL_LV.map(l => '<option value="' + l[0] + '"' + (l[0] === u.salaryView ? ' selected' : '') + '>' + l[1] + '</option>').join('') + '</select></label>' +
+      tplSel('att', u.attTpl, 'Custom setup', 'Attendance') + '<div id="attCustom">' +
       '<label class="chk"><input type="checkbox" id="selfie"' + (u.selfie ? ' checked' : '') + dis + '> Selfie + location punch in/out (staff app)</label>' +
       '<label class="chk"><input type="checkbox" id="breakOn"' + (u.breakOn ? ' checked' : '') + dis + '> Lunch break in/out</label>' +
       '<label class="f" id="breakBox" style="margin-top:10px"><span>Allowed break (minutes)</span><input type="number" id="breakMin" min="0" inputmode="numeric" value="' + esc(u.breakMin) + '"' + dis + '></label>' +
       '<div id="locBox"><div class="sec">Can punch at</div>' + (locs.length ? locs.map(l => '<label class="chk"><input type="checkbox" class="lc" value="' + esc(l.id) + '"' + (u.locations.indexOf(l.id) >= 0 ? ' checked' : '') + dis + '> ' + esc(l.name) + ' <small class="muted">(' + l.radius + ' m)</small></label>').join('')
-        : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') + '</div>' +
+        : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') + '</div></div>' +
+      tplSel('fine', u.fineTpl, 'Default rule (manager decides)', 'Fine rule') +
       '</div></div>';
 
     if (u.id && u.onPayroll) b += '<div class="sec">Face (kiosk)</div><div class="card" id="faceBox"><span class="muted">Checking…</span></div>';
@@ -558,10 +577,17 @@
       $('#payBox').classList.toggle('hidden', !pay);
       $('#breakBox').classList.toggle('hidden', !$('#breakOn').checked);
       $('#locBox').classList.toggle('hidden', !$('#selfie').checked);
+      $('#shiftRow').classList.toggle('hidden', !!$('#shiftTpl').value);
+      $('#attCustom').classList.toggle('hidden', !!$('#attTpl').value);
+      const firmChanged = $('#firmId').value !== u.firmId;
+      ['shiftTpl', 'attTpl', 'fineTpl'].forEach(i => { const e = $('#' + i); if (firmChanged && e.value) { e.value = ''; } e.disabled = ro || firmChanged; });
+      const salChanged = u.id && u.onPayroll && ($('#payType').value !== u.payType || Number($('#salary').value) !== Number(u.salary) || $('#weekOffPaid').checked !== !!u.weekOffPaid);
+      $('#effBox').classList.toggle('hidden', !salChanged);
       const pt = $('#payType').value;
       $('#salLbl').textContent = pt === 'monthly' ? 'Monthly salary (₹)' : pt === 'daily' ? 'Daily wage (₹)' : 'Hourly rate (₹)';
     };
-    ['role', 'onPayroll', 'breakOn', 'payType', 'selfie'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
+    ['role', 'onPayroll', 'breakOn', 'payType', 'selfie', 'shiftTpl', 'attTpl', 'firmId', 'weekOffPaid', 'salary'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
+    if ($('#salary')) $('#salary').addEventListener('input', sync);
     sync();
 
     on('saveU', async () => {
@@ -572,7 +598,8 @@
         onPayroll: role === 'staff' || $('#onPayroll').checked, firmId: $('#firmId').value, payType: $('#payType').value, salary: val('salary'),
         joinDate: val('joinDate'), shiftStart: val('shiftStart'), shiftEnd: val('shiftEnd'), weekOff: $$('.wo:checked').map(x => x.value),
         weekOffPaid: $('#weekOffPaid').checked, selfie: $('#selfie').checked, breakOn: $('#breakOn').checked, breakMin: val('breakMin'),
-        locations: $$('.lc:checked').map(x => x.value), salaryView: $('#salaryView').checked
+        locations: $$('.lc:checked').map(x => x.value), salaryView: $('#salaryView').value,
+        shiftTpl: $('#shiftTpl').value, attTpl: $('#attTpl').value, fineTpl: $('#fineTpl').value, effMonth: val('effMonth'), salaryNote: val('salNote')
       };
       if (d.onPayroll && d.salary === '') return toast('Enter salary / rate', true);
       try {
@@ -621,12 +648,14 @@
       '<label class="f"><span>Address (for salary slip)</span><input type="text" id="fad" value="' + esc(f.address || '') + '"></label>' +
       '<label class="f"><span>Phone (for salary slip)</span><input type="tel" id="fph" value="' + esc(f.phone || '') + '"></label>' +
       '<label class="f"><span>Salary start month in StaffBook</span><input type="month" id="fsm" value="' + esc(f.startMonth || '') + '"><small class="muted">Months before this are ignored in salary. Set it to the month you stop using PagarBook.</small></label>' +
+      '<label class="f"><span>Keep attendance photos for</span><select id="fpk">' + [['', 'Always (never delete)'], ['1', '1 month'], ['3', '3 months'], ['6', '6 months'], ['12', '12 months']].map(o => '<option value="' + o[0] + '"' + ((f.photoKeep || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+        '<small class="muted">Older selfie and kiosk photos are deleted every night to save Google Drive space. Punch times and records stay. Photos of punches waiting for approval are never deleted.</small></label>' +
       (f.id ? '<label class="chk"><input type="checkbox" id="fa"' + (f.active ? ' checked' : '') + '> Active</label>' : '') +
       '<div class="gap"></div><button class="btn" id="fs">Save</button><div class="gap"></div><button class="btn ghost" id="fc">Cancel</button>');
     on('fc', closeModal);
     on('fs', async () => {
       try {
-        const r = await api('saveFirm', { firm: { id: f.id, name: val('fn'), salaryBasis: $('#fb').value, active: $('#fa') ? $('#fa').checked : true, address: val('fad'), phone: val('fph'), startMonth: val('fsm') } });
+        const r = await api('saveFirm', { firm: { id: f.id, name: val('fn'), salaryBasis: $('#fb').value, active: $('#fa') ? $('#fa').checked : true, address: val('fad'), phone: val('fph'), startMonth: val('fsm'), photoKeep: $('#fpk').value } });
         S.me = r.profile; if (!curFirm() && firmList().length) S.firm = firmList()[0].id;
         closeModal(); toast('Saved'); renderFirms();
       } catch (e) { toast(e.message, true); }
@@ -1073,6 +1102,8 @@
     let u = j ? j.user : null;
     if (!u) { const g = await api('getUser', { id: userId }); u = { id: userId, name: g.user.name, mobile: g.user.mobile, payType: g.user.payType, salary: g.user.salary }; }
     const tiles = [['att', 'att', 'Attendance'], ['loans', 'bank', 'Loans'], ['slips', 'report', 'Salary Slips'], ['adv', 'wallet', 'Advances']].filter(t => t[0] === 'att' || canPay);
+    if (!own && canPay) tiles.push(['hist', 'clock', 'Salary History']);
+    if (!own && isAdmin()) tiles.push(['kyc', 'shield', 'KYC Docs']);
     const staffView = own && isStaffOnly();
     let b = staffView ? '' : '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || '') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
     if (!staffView) b += '<div class="ptiles">' + tiles.map(t => '<button data-t="' + t[0] + '"><i>' + ic(t[1]) + '</i>' + t[2] + '</button>').join('') + '</div>';
@@ -1094,6 +1125,8 @@
       if (t === 'loans') go('#/loans/' + userId);
       if (t === 'slips') go('#/slips/' + userId);
       if (t === 'adv') go('#/adv/' + userId);
+      if (t === 'hist') go('#/salhist/' + userId);
+      if (t === 'kyc') go('#/kyc/' + userId);
     });
     if (!j) return;
     S._payReload = () => renderProfile(userId).catch(e => toast(e.message, true));
@@ -1303,6 +1336,7 @@
       [['Present', c.P, 'P'], ['Absent', c.AB, 'AB'], ['Half Day', c.HD, ''], ['Leave', c.PL, ''], ['Fine', hrs(sm.fineMin || 0), ''], ['Weekly Off', c.WO, ''],
         ['Punch In', (sm.punchIn || 0) + (pend ? ' (+' + pend + ')' : ''), ''], ['Punch Out', sm.punchOut || 0, ''], ['Not Marked', c.N, '']].map(x => '<div><small>' + x[0] + '</small><b class="' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>';
     if (pend) b += '<div class="alertrow" id="rv">' + ic('alert', 18) + '<span>' + pend + ' Approval Pending' + (S.attDate === j.today ? ' for Today' : '') + '</span><em>Review</em></div>';
+    if (j.holiday) b += '<div class="holban">🎉 Holiday: <b>' + esc(j.holiday) + '</b> – staff who work today get an extra day\'s pay</div>';
     b += '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search staff"></div>';
     const groups = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' };
     const byType = {}; list.forEach(s => { const t = (S.staffType && S.staffType[s.id]) || 'monthly'; (byType[t] = byType[t] || []).push(s); });
@@ -1331,7 +1365,7 @@
     const btns = canMark ? '<div class="st">' + ['P', 'HD', 'AB'].map(k => '<button data-s="' + k + '" class="' + k + (s.status === k ? ' on' : '') + '">' + k + '</button>').join('') + '<button class="more" data-more="1">' + ic('down', 18) + '</button></div>' +
       '<div class="st2 hidden">' + [['PL', 'Leave'], ['WO', 'Weekly Off'], ['', 'Clear']].map(k => '<button data-s="' + k[0] + '" class="' + (k[0] && s.status === k[0] ? 'on' : '') + '">' + k[1] + '</button>').join('') + '</div>' : '';
     const shiftLine = (s.punchIn || s.shift) ? (s.shift ? 'Shift ' + s.shift.replace(' – ', '-') : 'Common Shift') + ' | ' + t12(s.punchIn) + (s.punchIn ? (s.punchOut ? ' to ' + t12(s.punchOut) : ' - N/A') : '') : '';
-    const badges = (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span> ' : '') + (s.selfie && !s.pushOn ? '<span class="badge">🔕 Reminders off</span>' : '') + (s.note ? ' <span class="badge">📝 ' + esc(s.note) + '</span>' : '');
+    const badges = (s.extra ? '<span class="badge xtra">' + esc(s.extra) + ' · extra pay</span> ' : '') + (fl.indexOf('pending') >= 0 ? '<span class="badge manager">Approval pending</span> ' : '') + (fl.indexOf('missed_out') >= 0 ? '<span class="badge off">No punch-out</span> ' : '') + (s.selfie && !s.pushOn ? '<span class="badge">🔕 Reminders off</span>' : '') + (s.note ? ' <span class="badge">📝 ' + esc(s.note) + '</span>' : '');
     return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + '</b><span class="rs">' + esc(right) + '</span></div>' + btns +
       (shiftLine ? '<div class="meta">' + esc(shiftLine) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + '</div>';
   }
@@ -1363,7 +1397,7 @@
     const q = date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
     const fmtTs = ts => { const x = ts.split(' '); const dd = x[0].split('-').map(Number); return dd[2] + ' ' + MN[dd[1] - 1] + ', ' + t12((x[1] || '').slice(0, 5)).toUpperCase(); };
     const lines = [];
-    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.source === 'manual' ? p.label + ' (entered)' : p.label + ' via Selfie') + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName + ' (' + p.distance + ' m)' : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
+    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.source === 'manual' ? p.label + ' (entered)' : p.label + ' via Selfie') + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName + ' (' + p.distance + ' m)' : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : '') + (p.photoGone ? ' · Photo removed (old)' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
     const logLine = l => {
       if (l.action === 'att_mark') return (l.d.to === 'Cleared' ? 'Cleared mark' : 'Marked ' + l.d.to) + (l.d.from ? ' (was ' + l.d.from + ')' : '');
       if (l.action === 'att_note') return 'Note: ' + (l.d.note || '(removed)');
@@ -1573,6 +1607,12 @@
         (isAdmin() && hasPerm('pay_view') ? row('ml', 'lock', 'Salary month lock') : '') +
         (isAdmin() ? row('ob', 'layers', 'Opening balances') : '') +
         (m.role === 'mainadmin' ? row('as', 'sliders', 'Attendance rules', 'Half-day hours, grace, radius') : '') + '</div>';
+      b += '<div class="sec">Staff setup' + (curFirm() ? ' – ' + esc(curFirm().name) : '') + '</div><div class="menu">' +
+        (isAdmin() ? row('t1', 'clock', 'Shift Templates', 'Shift timings for groups of staff') + row('t2', 'att', 'Attendance Templates', 'Selfie punch, locations and break') + row('t3', 'alert', 'Fine Rule Templates', 'Late, early exit and break rules') : '') +
+        (isAdmin() ? row('ho', 'cal', 'Holiday List', 'Festival holidays, paid automatically') : '') +
+        (isAdmin() || hasPerm('staff_edit') ? row('sa', 'wallet', 'Salary Details Access', 'What staff can see in their app') : '') +
+        (hasPerm('staff_view') ? row('us', 'phone', 'Staff App Usage', 'Who is using the app, invite others') : '') +
+        (isAdmin() ? row('bm', 'send', 'Broadcast Messages', 'Send a notice to all staff') : '') + '</div>';
     }
     b += '<div class="menu"><button id="lo"><i style="background:#fde8e8;color:var(--ab)">' + ic('logout') + '</i><span style="color:var(--ab)">Log out</span></button></div>' +
       '<div class="credit">' + esc(APP) + ' · Developed by : Nikhil</div>';
@@ -1581,6 +1621,8 @@
     on('me', () => go('#/user/' + m.id));
     on('fi', () => go('#/firms')); on('tm', () => go('#/team')); on('lo2', () => go('#/locations')); on('ks', () => go('#/kiosks'));
     on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings'));
+    on('t1', () => go('#/templates/shift')); on('t2', () => go('#/templates/att')); on('t3', () => go('#/templates/fine'));
+    on('ho', () => go('#/holidays')); on('sa', () => go('#/salaccess')); on('us', () => go('#/usage')); on('bm', () => go('#/messages'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
     on('np', async () => {
       try {
@@ -1732,6 +1774,7 @@
     const tiles = [['#/my', 'att', 'Attendance']];
     if (S.me.salaryView) tiles.push(['#/staff/' + S.me.id, 'report', 'Salary Overview'], ['#/slips/' + S.me.id, 'book', 'Salary Slips'], ['#/loans/' + S.me.id, 'bank', 'Loan'], ['#/adv/' + S.me.id, 'wallet', 'Advances']);
     if (S.me.selfie) tiles.push(['#/acct', 'bell', 'Notifications']);
+    tiles.push(['#/messages', 'send', 'Messages']);
     let body = '<div class="hi">Hello, <b>' + esc(S.me.name.split(' ')[0]) + '</b></div>';
     if (S.me.selfie) body += '<div id="pushBox"></div><div id="todayBox"></div>';
     body += '<div class="tiles">' + tiles.map(t => '<button class="tile" data-h="' + t[0] + '"><span class="i">' + ic(t[1], 26) + '</span><span>' + t[2] + '</span></button>').join('') + '</div>';
@@ -1762,7 +1805,7 @@
     b += '<div class="card"><div class="sec" style="margin-top:0;font-size:18px">Attendance Summary</div>';
     b += j.days.length ? j.days.map(d => {
       const q = d.date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
-      const st = d.status ? ST2[d.status] : (d.punchIn ? 'Present' : (d.weekOffDay ? 'Weekly Off' : (d.date === j.today ? 'Not marked' : '–')));
+      const st = d.extra ? d.extra : d.status ? (d.status === 'PL' && d.holiday ? 'Holiday (' + d.holiday + ')' : ST2[d.status]) : (d.punchIn ? 'Present' : (d.holiday ? 'Holiday (' + d.holiday + ')' : d.weekOffDay ? 'Weekly Off' : (d.date === j.today ? 'Not marked' : '–')));
       const shifty = (st === 'Present' || st === 'Half Day') ? st + ' | ' + (j.shift ? 'Shift ' + j.shift : 'Common Shift') : st;
       const sub = d.punchIn ? t12(d.punchIn) + ' - ' + t12(d.punchOut) : (d.workedMin ? hm(d.workedMin) + ' Hrs' : '0:00 Hrs');
       const flag = d.flags.indexOf('pending') >= 0 ? ' <span class="badge manager">Pending</span>' : '';
@@ -1782,7 +1825,7 @@
     const d = await api('getDay', { userId: S.me.id, date: date });
     const q = date.split('-').map(Number); const dt = new Date(q[0], q[1] - 1, q[2]);
     const lines = [];
-    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.label) + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
+    d.punches.forEach(p => lines.push({ ts: date + ' ' + p.time, photo: p.hasPhoto ? p.id : '', txt: (p.source === 'kiosk' ? p.label + ' via Face Scan' : p.label) + ' | ' + (p.source === 'kiosk' ? p.locName.replace('Kiosk: ', 'Kiosk ') : (p.inside ? p.locName : 'Outside location')) + (p.status === 'pending' ? ' · Pending approval' : p.status === 'rejected' ? ' · Rejected' : '') + (p.photoGone ? ' · Photo removed (old)' : ''), by: p.source === 'manual' ? p.reviewedBy : d.name }));
     d.log.forEach(l => {
       let t = l.action;
       if (l.action === 'att_mark') t = l.d.to === 'Cleared' ? 'Mark cleared' : 'Approved ' + l.d.to;
@@ -1818,7 +1861,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v5.6</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.0</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -1860,6 +1903,259 @@
     $$('.isec .ih').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
   }
 
+
+  // ================= SALARY HISTORY (admins & managers with salary access) =================
+  async function renderSalHist(userId) {
+    const j = await api('salaryHistory', { userId: userId });
+    const g = await api('getUser', { id: userId });
+    const pctTxt = (a, b) => a > 0 ? ' (' + (b >= a ? '+' : '') + Math.round((b - a) / a * 1000) / 10 + '%)' : '';
+    let b = '<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><small class="muted">Current salary</small><div style="font-size:18px;font-weight:700">' + esc(j.current.type) + ' ' + rs(j.current.salary) + '</div></div>' +
+      (g.user.canEdit ? '<button class="btn sm" id="chg" style="width:auto;padding:9px 14px">Change salary</button>' : '') + '</div>';
+    b += j.list.length ? '<div class="tline">' + j.list.map(h => {
+      const head = h.first ? 'Starting salary' : (h.to.salary > h.from.salary ? 'Increment' : h.to.salary < h.from.salary ? 'Salary reduced' : 'Salary terms changed');
+      const diff = h.first ? '' : (h.to.salary !== h.from.salary ? '<span class="' + (h.to.salary > h.from.salary ? 'up' : 'dn') + '">' + (h.to.salary > h.from.salary ? '+' : '') + rs(h.to.salary - h.from.salary) + pctTxt(h.from.salary, h.to.salary) + '</span>' : '');
+      const line = h.first ? esc(h.to.type) + ' ' + rs(h.to.salary) : esc(h.from.type) + ' ' + rs(h.from.salary) + ' → ' + esc(h.to.type) + ' ' + rs(h.to.salary);
+      const wop = !h.first && h.from.wop !== h.to.wop ? '<div class="muted" style="font-size:13px">Weekly off: ' + (h.from.wop ? 'Paid' : 'Unpaid') + ' → ' + (h.to.wop ? 'Paid' : 'Unpaid') + '</div>' : '';
+      return '<div class="tl-i"><i></i><div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + head + '</b>' + diff + '</div>' +
+        '<div style="margin:4px 0">' + line + '</div>' + wop + '<div class="muted" style="font-size:13px">Effective from <b>' + monName(h.effMonth, true) + '</b></div>' +
+        (h.note && !h.first ? '<div style="font-size:13px;margin-top:4px">📝 ' + esc(h.note) + '</div>' : '') +
+        '<div class="muted" style="font-size:12px;margin-top:4px">By ' + esc(h.by) + ' · ' + esc(String(h.at).slice(0, 16)) + '</div></div></div>';
+    }).join('') + '</div>' : emptyState('No salary changes recorded yet');
+    page('Salary History', b, { back: true, center: true, sub: g.user.name });
+    on('chg', () => go('#/user/' + userId));
+  }
+
+  // ================= KYC DOCUMENTS (admins only) =================
+  function fileToData(file, maxPx) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onerror = () => rej(new Error('Could not read the file'));
+      fr.onload = () => {
+        if (!/^image\//.test(file.type)) return res(fr.result);
+        const img = new Image();
+        img.onerror = () => res(fr.result);
+        img.onload = () => {
+          const sc = Math.min(1, maxPx / Math.max(img.width, img.height));
+          const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  async function renderKyc(userId) {
+    if (!isAdmin()) return go('#/home');
+    const j = await api('kycList', { userId: userId });
+    const g = await api('getUser', { id: userId });
+    const kb = n => n > 1048576 ? (Math.round(n / 104857.6) / 10) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    let b = '<div class="info">' + ic('lock', 16) + ' Only admins can see these documents. They are stored in a private folder in your Google Drive.</div>';
+    b += Object.keys(j.types).map(t => {
+      const docs = j.list.filter(d => d.type === t);
+      return '<div class="sec">' + esc(j.types[t]) + '</div>' + (docs.length ? docs.map(d => '<div class="card kycd"><div class="kyci">' + (/pdf/.test(d.mime) ? 'PDF' : ic('camera', 20)) + '</div><div class="t"><b>' + esc(d.name) + '</b><small>' + kb(d.size) + ' · ' + esc(d.by) + ' · ' + esc(String(d.at).slice(0, 10)) + '</small></div>' +
+        '<button class="ib" data-v="' + esc(d.id) + '" title="View">' + ic('search', 18) + '</button><button class="ib" data-x="' + esc(d.id) + '" title="Delete">' + ic('x', 18) + '</button></div>').join('')
+        : '<div class="card muted" style="padding:10px 14px;font-size:14px">Not uploaded</div>');
+    }).join('');
+    b += '<div class="gap"></div><button class="btn" id="up">' + ic('camera', 18) + ' Upload document</button><input type="file" id="upf" class="hidden" accept="image/*,application/pdf">';
+    page('KYC Documents', b, { back: true, center: true, sub: g.user.name });
+    let type = 'aadhaar';
+    on('up', () => {
+      modal('<h3>Upload document</h3><label class="f"><span>Document type</span><select id="kt">' + Object.keys(j.types).map(t => '<option value="' + t + '">' + esc(j.types[t]) + '</option>').join('') + '</select></label>' +
+        '<div class="muted" style="font-size:13px;margin-bottom:10px">Take a photo or choose a photo / PDF (max 8 MB). Photos are made smaller automatically.</div><button class="btn" id="kgo">Choose file</button><div class="gap"></div><button class="btn ghost" id="kno">Cancel</button>');
+      on('kno', closeModal);
+      on('kgo', () => { type = $('#kt').value; closeModal(); $('#upf').click(); });
+    });
+    $('#upf').onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      if (!/^image\/|application\/pdf/.test(file.type)) return toast('Only photos or PDF files', true);
+      if (file.size > 8 * 1048576 && !/^image\//.test(file.type)) return toast('File is too big (max 8 MB)', true);
+      try { const data = await fileToData(file, 1800); await api('kycUpload', { userId: userId, docType: type, data: data, fileName: file.name }); toast('Uploaded'); renderKyc(userId); }
+      catch (er) { toast(er.message, true); }
+    };
+    $$('[data-v]').forEach(x => x.onclick = async () => {
+      try {
+        const r = await api('kycGet', { id: x.dataset.v });
+        if (/pdf/.test(r.mime)) {
+          const bin = atob(r.data.split(',')[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' }));
+          const a = document.createElement('a'); a.href = url; a.download = r.name; a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } else modal('<div class="sht2"><b>' + esc(r.name) + '</b><button id="mx">' + ic('x', 20) + '</button></div><img src="' + r.data + '" style="width:100%;border-radius:10px">');
+        on('mx', closeModal);
+      } catch (er) { toast(er.message, true); }
+    });
+    $$('[data-x]').forEach(x => x.onclick = () => confirmBox('Delete this document?', 'The file will be moved to the Drive trash.', 'Delete', async () => { await api('kycDelete', { id: x.dataset.x }); toast('Deleted'); renderKyc(userId); }));
+  }
+
+  // ================= TEMPLATES: shift / attendance setup / fine rules =================
+  const TPL_T = { shift: ['Shift Templates', 'Shift'], att: ['Attendance Templates', 'Attendance template'], fine: ['Fine Rule Templates', 'Fine rule'] };
+  const FINE_ACT = [['', 'Manager decides each time'], ['1', '1× salary per late minute'], ['1.5', '1.5× salary per minute'], ['2', '2× salary per minute'], ['fixed', 'Fixed amount (₹)'], ['half', 'Half day salary'], ['full', 'Full day salary']];
+  function tplSummary(t, locs) {
+    const d = t.data || {};
+    if (t.kind === 'shift') return t12(d.start) + ' – ' + t12(d.end);
+    if (t.kind === 'att') return (d.selfie ? 'Selfie punch' + (d.locations.length ? ' at ' + d.locations.map(id => (locs.find(l => l.id === id) || {}).name || '').filter(Boolean).join(', ') : ' (no location)') : 'No selfie punch') + ' · ' + (d.breakOn ? 'Break ' + d.breakMin + ' min' : 'No break');
+    return ['late', 'early', 'break'].map(k => { const x = d[k] || {}; const n = { late: 'Late', early: 'Early out', break: 'Break' }[k]; if (!x.on) return n + ': off'; return n + ': ' + (x.grace ? x.grace + ' min grace, ' : '') + (x.action ? (FINE_ACT.find(a => a[0] === x.action) || ['', ''])[1].replace(' (₹)', ' ₹' + (x.amount || 0)) + (x.auto ? ' (auto)' : '') : 'manager decides'); }).join(' · ');
+  }
+  async function renderTemplates(kind) {
+    const f = curFirm(); if (!f || !TPL_T[kind]) return go('#/home');
+    const j = await api('listTemplates', { firmId: f.id, kind: kind });
+    let locs = []; if (kind === 'att') try { locs = (await api('listLocations', {}, true)).locations; } catch (_) { }
+    let b = '<div class="info">' + ({ shift: 'Make a shift once (e.g. Morning 9 AM – 6 PM) and give it to many staff. Change the template and everyone on it changes.', att: 'Set selfie punch, allowed locations and break once, and give it to a group of staff.', fine: 'Rules for late arrival, early leaving and long breaks. Give a rule to a group or to one person. Staff without a rule follow the normal setting (manager decides).' }[kind]) + ' Staff not on a template keep their own settings.</div>';
+    b += j.list.map(t => '<div class="card tplc" data-id="' + esc(t.id) + '"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">' + esc(t.name) + '</b>' + (j.canEdit ? '<span class="chev">' + ic('edit', 18) + '</span>' : '') + '</div>' +
+      '<div class="muted" style="font-size:13px;margin:4px 0 8px">' + esc(tplSummary(t, locs)) + '</div><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px"><b>' + t.staff.length + '</b> staff assigned</span>' +
+      (j.canEdit ? '<button class="btn ghost sm" data-as="' + esc(t.id) + '" style="width:auto;padding:6px 12px">Assign Staff</button>' : '') + '</div></div>').join('') || emptyState('No templates yet');
+    if (j.canEdit) b += '<div style="height:70px"></div><div class="slbar"><button class="btn" id="add">＋ Add New Template</button></div>';
+    page(TPL_T[kind][0], b, { back: true, center: true, sub: f.name });
+    on('add', () => go('#/tpl/' + kind + '/new'));
+    if (!j.canEdit) return;
+    $$('.tplc').forEach(c => c.onclick = e => { if (e.target.closest('[data-as]')) return; go('#/tpl/' + kind + '/' + c.dataset.id); });
+    $$('[data-as]').forEach(x => x.onclick = () => assignSheet(j.list.find(t => t.id === x.dataset.as), j.staff, kind));
+  }
+  function assignSheet(t, staff, kind) {
+    const col = { shift: 'shiftTpl', att: 'attTpl', fine: 'fineTpl' }[kind];
+    modal('<div class="sht2"><b>Assign "' + esc(t.name) + '"</b><button id="mx">' + ic('x', 20) + '</button></div><div class="sbox" style="margin:6px 0"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="aq" placeholder="Search staff"></div>' +
+      '<label class="chk"><input type="checkbox" id="aall"> <b>Select all</b></label><div class="aslist">' + staff.map(s => '<label class="chk" data-n="' + esc(s.name.toLowerCase()) + '"><input type="checkbox" class="asc" value="' + esc(s.id) + '"' + (s[col] === t.id ? ' checked' : '') + '> ' + esc(s.name) +
+        (s[col] && s[col] !== t.id ? ' <small class="muted">(on another template)</small>' : '') + '</label>').join('') + '</div><div class="gap"></div><button class="btn" id="asv">Save</button>');
+    on('mx', closeModal);
+    $('#aq').oninput = e => { const q = e.target.value.toLowerCase(); $$('.aslist .chk').forEach(l => l.classList.toggle('hidden', l.dataset.n.indexOf(q) < 0)); };
+    $('#aall').onchange = e => $$('.asc').forEach(x => { if (!x.closest('.chk').classList.contains('hidden')) x.checked = e.target.checked; });
+    on('asv', async () => { try { await api('assignTemplate', { id: t.id, staff: $$('.asc:checked').map(x => x.value) }); closeModal(); toast('Saved'); route(); } catch (e) { toast(e.message, true); } });
+  }
+  async function renderTplForm(kind, id) {
+    const f = curFirm(); if (!f || !TPL_T[kind] || !isAdmin()) return go('#/home');
+    const j = await api('listTemplates', { firmId: f.id, kind: kind });
+    const t = id === 'new' ? { id: '', kind: kind, name: '', data: {}, staff: [] } : j.list.find(x => x.id === id);
+    if (!t) return go('#/templates/' + kind);
+    const d = t.data || {};
+    let b = '<div class="card"><label class="f"><span>Template name *</span><input type="text" id="tn" value="' + esc(t.name) + '" placeholder="' + ({ shift: 'e.g. Morning shift', att: 'e.g. Shop staff', fine: 'e.g. Strict rule' }[kind]) + '"></label>';
+    if (kind === 'shift') b += '<div class="row2"><label class="f"><span>Shift start</span><input type="time" id="ts" value="' + esc(d.start || '') + '"></label><label class="f"><span>Shift end</span><input type="time" id="te" value="' + esc(d.end || '') + '"></label></div>';
+    if (kind === 'att') {
+      let locs = []; try { locs = (await api('listLocations', {}, true)).locations.filter(l => l.active || (d.locations || []).indexOf(l.id) >= 0); } catch (_) { }
+      b += '<label class="chk"><input type="checkbox" id="tsf"' + (d.selfie ? ' checked' : '') + '> Selfie + location punch in/out (staff app)</label>' +
+        '<div id="tlb"><div class="sec">Can punch at</div>' + (locs.length ? locs.map(l => '<label class="chk"><input type="checkbox" class="tlc" value="' + esc(l.id) + '"' + ((d.locations || []).indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + ' <small class="muted">(' + l.radius + ' m)</small></label>').join('') : '<div class="muted">No locations added yet.</div>') + '</div>' +
+        '<label class="chk"><input type="checkbox" id="tbo"' + (d.breakOn ? ' checked' : '') + '> Lunch break in/out</label><label class="f" id="tbb"><span>Allowed break (minutes)</span><input type="number" id="tbm" min="0" value="' + esc(d.breakMin || '') + '"></label>';
+    }
+    if (kind === 'fine') {
+      b += ['late', 'early', 'break'].map(k => {
+        const x = d[k] || { on: true, grace: k === 'break' ? 0 : 10 };
+        const title = { late: ['Late Entry Rule', 'Fine for staff coming late to work'], early: ['Early Exit Rule', 'Fine for staff leaving before shift end'], break: ['Break Rule', 'Fine for taking more break than allowed'] }[k];
+        return '<div class="frule" data-k="' + k + '"><label class="chk" style="border:0"><input type="checkbox" class="fon"' + (x.on ? ' checked' : '') + '> <span><b>' + title[0] + '</b><br><small class="muted">' + title[1] + '</small></span></label>' +
+          '<div class="fbody"><div class="row2"><label class="f"><span>Grace (minutes)</span><input type="number" class="fgr" min="0" value="' + esc(x.grace || 0) + '"></label>' +
+          '<label class="f"><span>Fine</span><select class="fac">' + FINE_ACT.map(a => '<option value="' + a[0] + '"' + ((x.action || '') === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></label></div>' +
+          '<label class="f fam"><span>Fixed fine (₹)</span><input type="number" class="famt" min="0" value="' + esc(x.amount || '') + '"></label>' +
+          '<label class="chk fau"><input type="checkbox" class="fauto"' + (x.auto ? ' checked' : '') + '> Apply automatically (no manager approval)</label></div></div>';
+      }).join('');
+    }
+    b += '</div><div class="sec">Staff on this template</div><div class="card"><label class="chk"><input type="checkbox" id="aall"> <b>Select all</b></label>' +
+      j.staff.map(s => { const col = { shift: 'shiftTpl', att: 'attTpl', fine: 'fineTpl' }[kind]; return '<label class="chk"><input type="checkbox" class="asc" value="' + esc(s.id) + '"' + (t.staff.indexOf(s.id) >= 0 ? ' checked' : '') + '> ' + esc(s.name) + (s[col] && s[col] !== t.id ? ' <small class="muted">(on another template)</small>' : '') + '</label>'; }).join('') + '</div>' +
+      '<button class="btn" id="tsv">Save Template</button>' + (t.id ? '<div class="gap"></div><button class="btn warn" id="tdl">Delete template</button>' : '');
+    page(t.id ? 'Edit ' + TPL_T[kind][1] : 'New ' + TPL_T[kind][1], b, { back: true, center: true });
+    const sync = () => {
+      if (kind === 'att') { $('#tlb').classList.toggle('hidden', !$('#tsf').checked); $('#tbb').classList.toggle('hidden', !$('#tbo').checked); }
+      if (kind === 'fine') $$('.frule').forEach(r => { const on2 = $('.fon', r).checked, ac = $('.fac', r).value; $('.fbody', r).classList.toggle('hidden', !on2); $('.fam', r).classList.toggle('hidden', ac !== 'fixed'); $('.fau', r).classList.toggle('hidden', !ac); });
+    };
+    $$('input,select', app).forEach(x => x.addEventListener('change', sync)); sync();
+    $('#aall').onchange = e => $$('.asc').forEach(x => x.checked = e.target.checked);
+    on('tsv', async () => {
+      let data = {};
+      if (kind === 'shift') data = { start: val('ts'), end: val('te') };
+      if (kind === 'att') data = { selfie: $('#tsf').checked, locations: $$('.tlc:checked').map(x => x.value), breakOn: $('#tbo').checked, breakMin: val('tbm') };
+      if (kind === 'fine') $$('.frule').forEach(r => { data[r.dataset.k] = { on: $('.fon', r).checked, grace: $('.fgr', r).value, action: $('.fac', r).value, amount: $('.famt', r).value, auto: $('.fauto', r).checked }; });
+      try { await api('saveTemplate', { tpl: { id: t.id, kind: kind, firmId: f.id, name: val('tn'), data: data, staff: $$('.asc:checked').map(x => x.value) } }); toast('Template saved'); history.back(); }
+      catch (e) { toast(e.message, true); }
+    });
+    on('tdl', () => confirmBox('Delete "' + t.name + '"?', 'Staff on this template keep its settings as their own.', 'Delete', async () => { await api('deleteTemplate', { id: t.id }); toast('Deleted'); history.back(); }));
+  }
+
+  // ================= HOLIDAYS =================
+  async function renderHolidays() {
+    const f = curFirm(); if (!f) return go('#/home');
+    S.holYear = S.holYear || todayStr().slice(0, 4);
+    const j = await api('listHolidays', { firmId: f.id, year: S.holYear });
+    let b = '<div class="info">On a holiday, staff who do not come are marked <b>Paid Leave</b> automatically. Staff who work that day get <b>Holiday + Present</b> (one extra day\'s pay).</div>' +
+      '<div class="fysel"><button id="yP">' + ic('left') + '</button><span>' + S.holYear + '</span><button id="yN">' + ic('right') + '</button></div>';
+    b += j.list.map(h => { const p = h.date.split('-').map(Number); const dd = new Date(p[0], p[1] - 1, p[2]);
+      return '<div class="card holc"><div class="hd"><b>' + p[2] + '</b><small>' + MN[p[1] - 1] + '</small></div><div class="t"><b>' + esc(h.name) + '</b><small>' + DAYS[dd.getDay()] + (h.all ? ' · All businesses' : '') + '</small></div>' +
+        (j.canEdit ? '<button class="ib" data-x="' + esc(h.id) + '">' + ic('x', 18) + '</button>' : '') + '</div>'; }).join('') || emptyState('No holidays added for ' + S.holYear);
+    if (j.canEdit) b += '<div style="height:70px"></div><div class="slbar"><button class="btn" id="add">＋ Add Holiday</button></div>';
+    page('Holiday List', b, { back: true, center: true, sub: f.name });
+    on('yP', () => { S.holYear = String(Number(S.holYear) - 1); renderHolidays(); });
+    on('yN', () => { S.holYear = String(Number(S.holYear) + 1); renderHolidays(); });
+    $$('[data-x]').forEach(x => x.onclick = () => confirmBox('Remove this holiday?', 'Staff marked Paid Leave for it go back to Absent if they did not punch.', 'Remove', async () => { await api('deleteHoliday', { id: x.dataset.x }); toast('Removed'); renderHolidays(); }));
+    on('add', () => {
+      modal('<h3>Add holiday</h3><label class="f"><span>Date</span><input type="date" id="hd"></label><label class="f"><span>Holiday name</span><input type="text" id="hn" placeholder="e.g. Diwali"></label>' +
+        (S.me.role === 'mainadmin' ? '<label class="chk"><input type="checkbox" id="hall"> For all businesses</label>' : '') + '<div class="gap"></div><button class="btn" id="hs">Save</button><div class="gap"></div><button class="btn ghost" id="hc">Cancel</button>');
+      on('hc', closeModal);
+      on('hs', async () => { try { await api('saveHoliday', { firmId: f.id, date: val('hd'), name: val('hn'), allFirms: $('#hall') ? $('#hall').checked : false }); closeModal(); S.holYear = val('hd').slice(0, 4) || S.holYear; toast('Holiday added'); renderHolidays(); } catch (e) { toast(e.message, true); } });
+    });
+  }
+
+  // ================= SALARY ACCESS LEVELS (like PagarBook) =================
+  const SAL_LV = [['all', 'All Months', 'View salary slips for every month, including the current'], ['locked', 'All Locked Months', 'View salary slips only for payroll locked months'],
+    ['processed', 'All Processed Months', 'View slips only for months that are locked or fully paid'], ['past', 'All Past Months', 'View salary slips for all past months only'], ['none', 'No Access', 'Staff can\'t see any salary slips']];
+  const lvName = v => (SAL_LV.find(x => x[0] === v) || SAL_LV[4])[1];
+  function levelSheet(title, cur, fn) {
+    modal('<div class="sht2"><b>' + esc(title) + '</b><button id="mx">' + ic('x', 20) + '</button></div>' + SAL_LV.map(l => '<label class="lvopt"><input type="radio" name="lv" value="' + l[0] + '"' + (l[0] === cur ? ' checked' : '') + '><span><b>' + l[1] + '</b><small>' + l[2] + '</small></span></label>').join('') +
+      '<div class="row2" style="margin-top:12px"><button class="btn ghost" id="lc">Cancel</button><button class="btn" id="ls">Save</button></div>');
+    on('mx', closeModal); on('lc', closeModal);
+    on('ls', () => { const x = $('input[name=lv]:checked'); if (!x) return toast('Choose an option', true); closeModal(); fn(x.value); });
+  }
+  async function renderSalAccess() {
+    const f = curFirm(); if (!f) return go('#/home');
+    const j = await api('listTeam', { kind: 'staff', firmId: f.id });
+    const list = j.users.filter(u => u.active);
+    S.saF = S.saF || '';
+    let b = '<div class="info">Staff with salary details access can see their salary slips and payment details in their staff app.</div>' +
+      '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search by staff name"></div>' +
+      '<div class="chips">' + [['', 'All Staff']].concat(SAL_LV.map(l => [l[0], l[1]])).map(c => '<button data-f="' + c[0] + '" class="' + (S.saF === c[0] ? 'on' : '') + '">' + c[1] + '</button>').join('') + '</div>' +
+      '<div class="card" style="padding:4px 14px"><label class="chk"><input type="checkbox" id="sall"> <b>Select All</b></label>' +
+      list.filter(u => !S.saF || u.salaryView === S.saF).map(u => '<div class="sarow" data-n="' + esc(u.name.toLowerCase()) + '"><label class="chk" style="border:0;flex:1"><input type="checkbox" class="sac" value="' + esc(u.id) + '"> <span>' + esc(u.name) + '<small class="muted" style="display:block">' + esc({ monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' }[u.payType] || '') + '</small></span></label>' +
+        '<button class="lvbtn" data-u="' + esc(u.id) + '" data-v="' + esc(u.salaryView) + '"' + (u.canEdit ? '' : ' disabled') + '>' + lvName(u.salaryView) + ' ' + ic('down', 14) + '</button></div>').join('') + '</div>' +
+      '<div style="height:70px"></div><div class="slbar"><button class="btn" id="bulk" disabled>Set access for selected</button></div>';
+    page('Salary Details Access', b, { back: true, center: true, sub: f.name });
+    const cnt = () => { const n = $$('.sac:checked').length; $('#bulk').disabled = !n; $('#bulk').textContent = n ? 'Set access for ' + n + ' selected' : 'Set access for selected'; };
+    $$('.sac').forEach(x => x.onchange = cnt);
+    $('#sall').onchange = e => { $$('.sac').forEach(x => { if (!x.closest('.sarow').classList.contains('hidden')) x.checked = e.target.checked; }); cnt(); };
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.sarow').forEach(r => r.classList.toggle('hidden', r.dataset.n.indexOf(q) < 0)); };
+    $$('.chips [data-f]').forEach(x => x.onclick = () => { S.saF = x.dataset.f; renderSalAccess(); });
+    const set = async (ids, lv) => { try { const r = await api('setSalaryAccess', { userIds: ids, level: lv }); toast('Saved for ' + ids.length + ' staff'); renderSalAccess(); } catch (e) { toast(e.message, true); } };
+    $$('.lvbtn').forEach(x => x.onclick = () => levelSheet('Salary Access – ' + list.find(u => u.id === x.dataset.u).name, x.dataset.v, lv => set([x.dataset.u], lv)));
+    on('bulk', () => levelSheet('Salary Access – ' + $$('.sac:checked').length + ' staff', '', lv => set($$('.sac:checked').map(x => x.value), lv)));
+  }
+
+  // ================= STAFF APP USAGE =================
+  async function renderUsage() {
+    const f = curFirm(); if (!f) return go('#/home');
+    const j = await api('appUsage', { firmId: f.id });
+    const link = location.origin + location.pathname.replace(/index\.html$/, '');
+    const msg = n => 'Hello ' + n + ', please install the ' + APP + ' app for attendance and salary: ' + link + '\nLogin with your mobile number. First password: 12345 (you will set your own).';
+    const pct = j.total ? Math.round(j.using / j.total * 100) : 0;
+    let b = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:18px">' + j.using + ' / ' + j.total + ' staff using app</b><span class="muted">' + pct + '%</span></div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div><button class="btn ghost" id="shA" style="margin-top:12px">' + ic('share', 18) + ' Share staff app link</button></div>';
+    const no = j.list.filter(x => !x.using), yes = j.list.filter(x => x.using);
+    if (no.length) b += '<div class="sec">Not using yet (' + no.length + ')</div>' + no.map(x => '<div class="li" style="cursor:default">' + avatar(x.name) + '<div class="t"><b>' + esc(x.name) + '</b><small>' + esc(x.mobile) + '</small></div><a class="btn sm wa" target="_blank" rel="noopener" href="https://wa.me/91' + esc(x.mobile) + '?text=' + encodeURIComponent(msg(x.name.split(' ')[0])) + '">Invite</a></div>').join('');
+    if (yes.length) b += '<div class="sec">Using app (' + yes.length + ')</div>' + yes.map(x => '<div class="li" style="cursor:default">' + avatar(x.name) + '<div class="t"><b>' + esc(x.name) + '</b><small>' + (x.lastSeen ? 'Last opened ' + new Date(x.lastSeen).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Logged in') + (x.push ? ' · 🔔' : '') + '</small></div></div>').join('');
+    page('Staff App Usage', b, { back: true, center: true, sub: f.name });
+    on('shA', async () => { const t = msg('everyone').replace('Hello everyone, please', 'Please'); try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Link copied'); } } catch (_) { } });
+  }
+
+  // ================= MESSAGES (broadcast by app notification) =================
+  async function renderMessages() {
+    const j = await api('listMessages');
+    let b = '';
+    if (j.canSend) b += '<button class="btn" id="nw">' + ic('send', 18) + ' New message to staff</button><div class="gap"></div>';
+    b += j.list.map(m => '<div class="card msgc"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(m.title) + '</b><small class="muted">' + esc(String(m.at).slice(0, 16)) + '</small></div><div style="margin:6px 0;white-space:pre-wrap">' + esc(m.text) + '</div>' +
+      '<small class="muted">From ' + esc(m.by) + (m.firms ? ' · ' + esc(m.firms) + ' · ' + m.count + ' staff' : '') + '</small></div>').join('') || emptyState('No messages yet');
+    page('Messages', b, { back: !isStaffOnly(), center: true });
+    on('nw', () => {
+      const fs = firmList().filter(x => x.active);
+      modal('<h3>New message</h3><label class="f"><span>Title</span><input type="text" id="mt" maxlength="60" placeholder="e.g. Shop closed on Sunday"></label><label class="f"><span>Message</span><textarea id="mm" rows="4" maxlength="500"></textarea></label>' +
+        '<div class="sec" style="margin-top:4px">Send to staff of</div>' + fs.map(x => '<label class="chk"><input type="checkbox" class="mf" value="' + esc(x.id) + '"' + (curFirm() && x.id === curFirm().id ? ' checked' : '') + '> ' + esc(x.name) + '</label>').join('') +
+        '<div class="muted" style="font-size:13px;margin:8px 0">Sent as an app notification. Staff who have not turned on notifications will still see it under Messages in their app.</div><button class="btn" id="ms">Send</button><div class="gap"></div><button class="btn ghost" id="mc">Cancel</button>');
+      on('mc', closeModal);
+      on('ms', async () => { try { const r = await api('sendBroadcast', { firmIds: $$('.mf:checked').map(x => x.value), title: val('mt'), text: $('#mm').value }); closeModal(); toast('Sent to ' + r.staff + ' staff (' + r.pushed + ' got a notification)'); renderMessages(); } catch (e) { toast(e.message, true); } });
+    });
+  }
 
   // ================= IMPORT STAFF FROM EXCEL =================
   const IMP_COLS = [

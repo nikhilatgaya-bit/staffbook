@@ -438,3 +438,41 @@ body.syncing::before { content: ''; position: fixed; top: 0; left: 0; height: 3p
 .improw.bad { border-left-color: var(--ab); } .improw.skip { border-left-color: #b8bdcc; opacity: .8; }
 .improw .ih2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .improw .ih2 small { color: #6b7180; font-size: 12px; }
+
+/* ---- v6: salary history, KYC, templates, holidays, salary access, usage, messages ---- */
+.tline { position: relative; padding-left: 18px; }
+.tline::before { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: #dfe5f1; }
+.tl-i { position: relative; }
+.tl-i > i { position: absolute; left: -18px; top: 18px; width: 12px; height: 12px; border-radius: 50%; background: var(--blue); border: 2px solid #fff; box-shadow: 0 0 0 1px #c9d6f3; }
+.tl-i .card { margin-bottom: 10px; }
+.tline .up { color: var(--p); font-weight: 700; font-size: 13px; white-space: nowrap; } .tline .dn { color: var(--ab); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.kycd { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.kycd .t { flex: 1; min-width: 0; display: flex; flex-direction: column; } .kycd .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kycd small { color: #6b7180; font-size: 12px; }
+.kyci { width: 40px; height: 40px; border-radius: 10px; background: #e8f0fe; color: var(--blue); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex: none; }
+.ib { background: none; border: 0; padding: 8px; color: #3c4150; cursor: pointer; border-radius: 8px; } .ib:active { background: #eef1f6; }
+.tplc { cursor: pointer; }
+.frule { border: 1px solid #e6e9f0; border-radius: 12px; padding: 4px 12px 8px; margin: 10px 0; }
+.frule .chk span small { font-weight: 400; }
+.holc { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.holc .hd { width: 48px; text-align: center; background: #fff4e0; color: #a35c00; border-radius: 10px; padding: 5px 0; flex: none; }
+.holc .hd b { display: block; font-size: 18px; } .holc .hd small { font-size: 11px; font-weight: 700; }
+.holc .t { flex: 1; display: flex; flex-direction: column; } .holc .t small { color: #6b7180; font-size: 13px; }
+.holban { background: #fff4e0; color: #7a4a00; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.badge.xtra { background: #e3f6ea; color: #146c3a; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; } .chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; border: 1px solid #d6dbe6; background: #fff; border-radius: 18px; padding: 6px 12px; font-size: 13px; color: #3c4150; cursor: pointer; }
+.chips button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.sarow { display: flex; align-items: center; gap: 8px; border-top: 1px solid #f0f2f6; }
+.lvbtn { border: 1px solid #d6dbe6; background: #fff; border-radius: 8px; padding: 7px 10px; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; color: var(--ink); }
+.lvbtn:disabled { opacity: .5; }
+.lvopt { display: flex; gap: 12px; align-items: flex-start; padding: 11px 2px; border-bottom: 1px solid #f0f2f6; cursor: pointer; }
+.lvopt input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--blue); flex: none; }
+.lvopt span { display: flex; flex-direction: column; } .lvopt small { color: #6b7180; font-size: 13px; }
+.bar { height: 8px; background: #edf0f5; border-radius: 6px; margin-top: 10px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--p); border-radius: 6px; }
+.btn.wa { width: auto; padding: 7px 14px; background: #25d366; color: #fff; text-decoration: none; font-size: 14px; }
+.msgc { padding: 12px 14px; }
+.effbox { background: #fff8e6; border: 1px solid #f3dfa5; border-radius: 12px; padding: 10px 12px; margin: 6px 0 12px; }
+.effbox > b { display: block; margin-bottom: 6px; color: #7a4a00; }
+.tplsel select { font-weight: 600; }
+.aslist { max-height: 50vh; overflow: auto; }
+.frule .row2 { grid-template-columns: 96px 1fr; }
