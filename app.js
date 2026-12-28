@@ -164,6 +164,7 @@
   // ---------------- router ----------------
   async function route() {
     routeAt = Date.now();
+    if (S.gone && Object.keys(S.gone).some(id => location.hash.indexOf(id) >= 0)) { location.replace('#/staff'); return; }
     closeModal();
     if (!S.token) return renderLogin();
     if (!S.me) {
@@ -621,7 +622,10 @@
     }).catch(() => { const fb = $('#faceBox'); if (fb) fb.innerHTML = '<span class="muted">Not available</span>'; });
     on('delU', () => confirmBox('Delete ' + u.name + '?', 'They will be logged out and removed from all lists, kiosks and reminders. If they have attendance or salary history, it is kept for old months and slips, but they can no longer log in and their mobile number can be used again. Their pending balance, advance and loan must be 0 first.', 'Delete', async () => {
       const r = await api('deleteUser', { id: u.id });
-      toast(r.removed === 'deleted' ? 'Deleted' : 'Deleted (history kept)'); history.back();
+      toast(r.removed === 'deleted' ? 'Deleted' : 'Deleted (history kept)');
+      // go straight back to the list; pages of the deleted person are skipped if Back is pressed later
+      (S.gone = S.gone || {})[u.id] = 1;
+      location.replace(u.role === 'staff' || u.onPayroll ? '#/staff' : '#/team');
     }));
     on('resetP', () => {
       modal('<h3>Reset password?</h3><p>' + esc(u.name) + '\'s password will be set to <b>' + (u.role === 'admin' ? '54321' : '12345') + '</b>. They will be logged out and must set a new password at next login.</p>' +
@@ -1886,7 +1890,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.1.3</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.1.4</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
