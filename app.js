@@ -470,7 +470,7 @@
     let body = (tabs.length > 1 ? '<div class="tabs">' + tabs.map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === kind ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>' : '') +
       '<input type="text" class="search" id="q" placeholder="Search by name or mobile">';
     const sub = u => {
-      if (kind === 'staff') return u.mobile + (u.payType ? ' · ' + u.payType + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') : '');
+      if (kind === 'staff') return (u.mobile || 'No mobile') + (u.payType ? ' · ' + u.payType + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') : '');
       return u.mobile + ' · ' + (u.role === 'mainadmin' ? 'All firms' : u.accessFirms.map(fname).filter(Boolean).join(', '));
     };
     body += j.users.length ? j.users.map(u =>
@@ -520,7 +520,8 @@
     if (u.id && u.mustChange) b += '<div class="info">Has not set a personal password yet (using default).</div>';
     b += '<div class="card">' +
       '<label class="f"><span>Full name</span><input type="text" id="name" value="' + esc(u.name) + '"' + dis + '></label>' +
-      '<label class="f"><span>Mobile number (login ID)</span><input type="tel" id="mobile" maxlength="10" inputmode="numeric" value="' + esc(u.mobile) + '"' + dis + '></label>' +
+      '<label class="f"><span>Mobile number (login ID)</span><input type="tel" id="mobile" maxlength="10" inputmode="numeric" value="' + esc(u.mobile) + '"' + dis + ' placeholder="Leave empty if staff has no phone">' +
+        '<small class="muted" id="mobHint">Staff without a phone can be added without a number. They cannot log in; mark their attendance as manager or by the face kiosk.</small></label>' +
       (isMainSelf ? '' : '<label class="f"><span>Role</span><select id="role"' + (ro || me.role === 'manager' ? ' disabled' : '') + '>' +
         roleOpts.concat(roleOpts.some(r => r[0] === u.role) ? [] : [[u.role, ROLE[u.role]]]).map(r => '<option value="' + r[0] + '"' + (r[0] === u.role ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select></label>') +
       (isMainSelf ? '' : '<label class="chk"><input type="checkbox" id="active"' + (u.active ? ' checked' : '') + dis + '> Active (can log in)</label>') +
@@ -1080,7 +1081,7 @@
       const L = j.list.filter(s => (s.payType || 'monthly') === g);
       if (!L.length) return;
       b += '<div class="grp">' + groups[g] + ' (' + L.length + ')</div>' + L.map(s => '<div class="li" data-id="' + esc(s.id) + '" data-n="' + esc((s.name + ' ' + s.mobile).toLowerCase()) + '" data-t="' + esc(s.today) + '">' + avatar(s.name, s.thumb) +
-        '<div class="t"><b>' + esc(s.name) + (s.active ? '' : ' <span class="badge off">Inactive</span>') + '</b><small>' + esc(s.today) + '</small></div>' +
+        '<div class="t"><b>' + esc(s.name) + (s.active ? '' : ' <span class="badge off">Inactive</span>') + (s.mobile ? '' : ' <span class="badge off" title="No mobile – attendance by manager or kiosk">📵</span>') + '</b><small>' + esc(s.today) + '</small></div>' +
         (j.showPay ? '<div class="amt"><span class="' + (s.balance >= 0 ? 'red' : 'green') + '">' + amt(s.balance) + '</span><small>' + (s.balance >= 0 ? 'Pending' : 'Advance') + '</small></div>' : '') + '</div>').join('');
     });
     if (!j.list.length) b += emptyState('No staff added yet');
@@ -1108,7 +1109,7 @@
     if (!own && canPay) tiles.push(['hist', 'clock', 'Salary History']);
     if (!own && isAdmin()) tiles.push(['kyc', 'shield', 'KYC Docs']);
     const staffView = own && isStaffOnly();
-    let b = staffView ? '' : '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || '') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
+    let b = staffView ? '' : '<div class="prof">' + avatar(u.name, u.thumb) + '<div><b style="font-size:17px">' + esc(u.name) + '</b><div class="muted">' + esc(u.mobile || 'No mobile') + ' · ' + esc(u.payType || '') + ' ₹' + Number(u.salary || 0).toLocaleString('en-IN') + '</div></div></div>';
     if (!staffView) b += '<div class="ptiles">' + tiles.map(t => '<button data-t="' + t[0] + '"><i>' + ic(t[1]) + '</i>' + t[2] + '</button>').join('') + '</div>';
     if (j) {
       b += '<div class="sohead"><b>Salary Overview</b>' + (j.canAdd ? '<button id="actB">··· Actions</button>' : '') + '</div>';
@@ -1885,7 +1886,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.1.2</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.1.3</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -2158,6 +2159,7 @@
       '<div class="bar"><i style="width:' + pct + '%"></i></div><button class="btn ghost" id="shA" style="margin-top:12px">' + ic('share', 18) + ' Share staff app link</button></div>';
     const no = j.list.filter(x => !x.using), yes = j.list.filter(x => x.using);
     if (no.length) b += '<div class="sec">Not using yet (' + no.length + ')</div>' + no.map(x => '<div class="li" style="cursor:default">' + avatar(x.name) + '<div class="t"><b>' + esc(x.name) + '</b><small>' + esc(x.mobile) + '</small></div><a class="btn sm wa" target="_blank" rel="noopener" href="https://wa.me/91' + esc(x.mobile) + '?text=' + encodeURIComponent(msg(x.name.split(' ')[0])) + '">Invite</a></div>').join('');
+    if (j.noMobile && j.noMobile.length) b += '<div class="sec">No mobile – attendance by manager or kiosk (' + j.noMobile.length + ')</div><div class="card muted" style="font-size:14px">' + j.noMobile.map(x => esc(x.name)).join(', ') + '</div>';
     if (yes.length) b += '<div class="sec">Using app (' + yes.length + ')</div>' + yes.map(x => '<div class="li" style="cursor:default">' + avatar(x.name) + '<div class="t"><b>' + esc(x.name) + '</b><small>' + (x.lastSeen ? 'Last opened ' + new Date(x.lastSeen).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Logged in') + (x.push ? ' · 🔔' : '') + '</small></div></div>').join('');
     page('Staff App Usage', b, { back: true, center: true, sub: f.name });
     on('shA', async () => { const t = msg('everyone').replace('Hello everyone, please', 'Please'); try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Link copied'); } } catch (_) { } });
@@ -2278,7 +2280,7 @@
     const ws = XLSX.utils.aoa_to_sheet([IMP_COLS.map(c => c[1]), IMP_COLS.map(c => c[2]), ['Raju', '9876543210', 'Daily', 400, 'Sun, Sat', 'No', '9:00 AM', '6:00 PM', '15-06-2024', 0, 'No', 'No', '']]);
     ws['!cols'] = IMP_COLS.map(c => ({ wch: Math.max(12, c[1].length + 2) }));
     const help = XLSX.utils.aoa_to_sheet([['How to fill (delete the 2 example rows first)'], [''],
-      ['Name', 'Required'], ['Mobile', 'Required – 10 digits'], ['Salary Type', 'Monthly / Daily / Hourly (empty = Monthly)'],
+      ['Name', 'Required'], ['Mobile', '10 digits. Leave empty for staff who have no phone (they cannot log in; attendance by manager or kiosk)'], ['Salary Type', 'Monthly / Daily / Hourly (empty = Monthly)'],
       ['Salary', 'Required – monthly salary, daily wage or hourly rate'], ['Weekly Off', 'Day names, e.g. Sun   or   Sun, Sat   (empty = no weekly off)'],
       ['Weekly Off Paid', 'Yes / No (empty = Yes)'], ['Shift Start / Shift End', 'e.g. 10:00 AM and 8:00 PM (empty = no fixed shift)'],
       ['Joining Date', 'DD-MM-YYYY (optional)'], ['Break Minutes', 'Allowed break, e.g. 30 (0 or empty = no break)'],
@@ -2305,7 +2307,7 @@
     const f = curFirm();
     if (!f || (!isAdmin() && !hasPerm('staff_add'))) return go('#/home');
     const st = S.imp || (S.imp = { rows: null, res: null, firm: f.id });
-    let b = '<div class="info">Add all your staff in one go.<br>1. Download the StaffBook Excel template.<br>2. Fill one row per staff (copy name, mobile and salary from PagarBook).<br>3. Upload it, check the preview, then tap <b>Add staff</b>.</div>' +
+    let b = '<div class="info">Add all your staff in one go.<br>1. Download the StaffBook Excel template.<br>2. Fill one row per staff (copy name, mobile and salary from PagarBook). Mobile can be left empty for staff who have no phone.<br>3. Upload it, check the preview, then tap <b>Add staff</b>.</div>' +
       '<button class="btn ghost" id="tpl">' + ic('download', 18) + ' Download Excel template</button><div class="gap"></div>' +
       '<label class="f"><span>Add to business (unless the sheet has a Business column)</span><select id="ifirm">' + firmList().filter(x => x.active).map(x => '<option value="' + esc(x.id) + '"' + (x.id === st.firm ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></label>' +
       '<button class="btn" id="up">' + ic('layers', 18) + ' Upload filled Excel</button><input type="file" id="upf" accept=".xlsx,.xls,.csv" class="hidden"><div class="gap"></div><div id="impRes"></div>';
