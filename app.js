@@ -1885,7 +1885,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.1.2</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -2185,7 +2185,7 @@
   async function renderBackups() {
     if (S.me.role !== 'mainadmin') return go('#/home');
     const j = await api('listBackups');
-    let b = '<div class="info">A full copy of the StaffBook Google Sheet is saved every Sunday night in your Google Drive folder "' + esc(APP) + ' Backups". The last ' + j.keep + ' copies are kept; older ones go to the Drive trash.</div>' +
+    let b = '<div class="info">A copy of all StaffBook data is saved every Sunday night in your Google Drive folder "' + esc(APP) + ' Backups". The last ' + j.keep + ' copies are kept; older ones go to the Drive trash.</div>' +
       '<button class="btn" id="bk">' + ic('layers', 18) + ' Make a backup now</button><div class="gap"></div>' +
       '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(j.folderUrl) + '">Open backup folder in Drive</a><div class="sec">Backups</div>';
     b += j.list.map(x => '<a class="li" target="_blank" rel="noopener" href="' + esc(x.url) + '" style="text-decoration:none;color:inherit"><div class="av">' + ic('layers', 18) + '</div><div class="t"><b>' + esc(x.at) + '</b><small>' + esc(x.name) + '</small></div>' + ic('right', 18) + '</a>').join('') || emptyState('No backups yet');
