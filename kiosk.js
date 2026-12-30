@@ -71,15 +71,34 @@
   const adminApi = (action, data, opts) => api(action, Object.assign({ token: K.admin ? K.admin.token : '' }, data || {}), opts);
 
   // ---------------- face models / camera ----------------
-  async function loadModels() {
+  function withTimeout(p, ms, msg) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]); }
+  // Loads the face engine. Shows progress, falls back to the slower CPU mode on phones without WebGL,
+  // and never waits for ever (each step has a time limit).
+  async function loadModels(say) {
     if (K.modelsReady) return;
-    if (!window.faceapi) throw new Error('Face library did not load');
-    try { await faceapi.tf.setBackend('webgl'); } catch (_) { }
-    await faceapi.tf.ready();
-    await faceapi.nets.tinyFaceDetector.loadFromUri('face');
-    await faceapi.nets.faceLandmark68TinyNet.loadFromUri('face');
-    await faceapi.nets.faceRecognitionNet.loadFromUri('face');
+    say = say || (() => { });
+    if (!window.faceapi) throw new Error('Face library did not load. Check the internet and tap Retry.');
+    say('Starting face engine…');
+    let ok = false;
+    try { ok = await withTimeout(faceapi.tf.setBackend('webgl'), 15000, 'webgl timeout'); } catch (_) { ok = false; }
+    if (ok) { try { await withTimeout(faceapi.tf.ready(), 15000, 'webgl timeout'); } catch (_) { ok = false; } }
+    if (!ok) {
+      say('Starting face engine (compatibility mode)…');
+      try { await faceapi.tf.setBackend('cpu'); } catch (_) { }
+      await withTimeout(faceapi.tf.ready(), 20000, 'The face engine could not start on this phone. Try Chrome updated from Play Store.');
+    }
+    const steps = [[faceapi.nets.tinyFaceDetector, '1 of 3'], [faceapi.nets.faceLandmark68TinyNet, '2 of 3'], [faceapi.nets.faceRecognitionNet, '3 of 3 – 6 MB, only the first time']];
+    for (const st of steps) {
+      if (st[0].isLoaded) continue;
+      say('Downloading face data ' + st[1] + '…');
+      await withTimeout(st[0].loadFromUri('face'), 180000, 'Face data did not download (slow or no internet). Tap Retry.');
+    }
     K.modelsReady = true;
+  }
+  function resetKiosk() {
+    ['sbk_key', 'sbk_data', 'sbk_queue', 'sbk_last'].forEach(k => ls(k, null));
+    K.key = ''; K.data = null; K.queue = []; K.last = {}; K.admin = null; stopCamera(); K.mode = '';
+    loginScreen('setup');
   }
   const detOpts = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
   async function startCamera(video) {
@@ -246,7 +265,15 @@
       K.admin = { token: j.token, name: j.profile.name, profile: j.profile };
       if (purpose === 'setup') return selectFirms();
       try { await adminApi('kioskAdmin', { kioskKey: K.key }); adminView(); }
-      catch (e) { K.admin = null; st.step = 'mobile'; draw(e.message); }
+      catch (e) {
+        if (e.code === 'KIOSK') {   // kiosk was removed: set it up again with this login
+          ['sbk_key', 'sbk_data', 'sbk_queue', 'sbk_last'].forEach(k => ls(k, null));
+          K.key = ''; K.data = null; K.queue = []; K.last = {};
+          toast('This kiosk was removed. Choose the business to set it up again.', true);
+          return selectFirms();
+        }
+        K.admin = null; st.step = 'mobile'; draw(e.message);
+      }
     };
     st.step = 'mobile';
     if (startAtOtp && /^[6-9]\d{9}$/.test(st.mobile)) { draw(); sendOtp(); } else draw();
@@ -389,7 +416,10 @@
     let alive = true;
     const leave = () => { alive = false; stopCamera(); back(); };
     on('bk', leave); on('gb', leave);
-    try { $('#em').textContent = 'Initializing system…'; await loadModels(); await startCamera(v); } catch (e) { $('#em').textContent = e.message; return; }
+    try {
+      $('#em').textContent = 'Opening camera…'; await withTimeout(startCamera(v), 20000, 'Camera did not open. Allow camera for this site and try again.');
+      await loadModels(t => { const x = $('#em'); if (x) x.textContent = t; });
+    } catch (e) { $('#em').textContent = e.message; return; }
     $('#em').textContent = 'Please stand in front of the camera in good light, then tap Take Photo.';
     $('#tp').disabled = false;
     (async function watch() {
@@ -451,13 +481,38 @@
     $('#stage').addEventListener('click', () => { if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => { }); });
     updateFoot(); startGps(); keepAwake();
     const v = $('#v'), km = $('#km'), fr = $('#fr'), fb = $('#fb');
-    try {
-      await loadModels();
-      if (navigator.onLine) { try { await refreshData(true); } catch (e) { if (e.code === 'KIOSK') { km.textContent = e.message; return; } } }
-      if (!K.data) { km.textContent = 'No staff data yet. Connect to the internet once.'; return; }
-      buildMatcher();
-      await startCamera(v);
-    } catch (e) { km.innerHTML = esc(e.message) + '<small>Allow camera access for this app and reopen it.</small>'; return; }
+    const say = t => { if (K.mode === 'scan') km.innerHTML = esc(t); };
+    const retryBtn = (msg, extra) => {
+      km.innerHTML = esc(msg) + (extra ? '<small>' + extra + '</small>' : '') + '<div style="margin-top:12px"><button class="kbtn" id="kRetry" style="width:auto;padding:10px 26px">Retry</button></div>';
+      on('kRetry', e => { e.stopPropagation(); scanScreen(); });
+    };
+    // 1) camera first, so the person sees it working straight away
+    say('Opening camera…');
+    try { await withTimeout(startCamera(v), 20000, 'Camera did not open'); }
+    catch (e) {
+      const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+      return retryBtn(denied ? 'Camera permission is blocked' : 'Camera could not be opened (' + (e.message || e.name || 'error') + ')',
+        denied ? 'Chrome ⋮ → Settings → Site settings → Camera → allow this site. Then tap Retry.' : 'Close other apps using the camera, then tap Retry.');
+    }
+    // 2) staff data (also tells us if this kiosk still exists)
+    if (navigator.onLine) {
+      say('Getting staff list…');
+      try { await refreshData(true); }
+      catch (e) {
+        if (e.code === 'KIOSK') {
+          stopCamera();
+          km.innerHTML = esc(e.message) + (K.queue.length ? '<small>' + K.queue.length + ' scan(s) on this phone could not be uploaded and will be cleared.</small>' : '') +
+            '<div style="margin-top:12px"><button class="kbtn" id="kSetup" style="width:auto;padding:10px 26px">Set up this kiosk again</button></div>';
+          on('kSetup', ev => { ev.stopPropagation(); resetKiosk(); });
+          return;
+        }
+      }
+    }
+    if (!K.data) return retryBtn('No staff data yet', 'Connect this phone to the internet, then tap Retry.');
+    // 3) face engine
+    try { await loadModels(say); }
+    catch (e) { return retryBtn(e.message); }
+    buildMatcher();
     syncQueue();
     const S = K.data.kiosk.settings || {};
     const thr = THR[S.strict] || THR.normal;
