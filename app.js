@@ -4,7 +4,7 @@
   const CFG = window.SB_CONFIG || {};
   const APP = CFG.APP_NAME || 'StaffBook';
   const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const ST = { P: 'Present', HD: 'Half Day', AB: 'Absent', PL: 'Paid Leave', WO: 'Week Off' };
+  const ST = { P: 'Present', HD: 'Half Day', AB: 'Absent', PL: 'Paid Leave', WO: 'Week Off', HU: 'Holiday (unpaid)' };
   const ROLE = { mainadmin: 'Main Admin', admin: 'Admin', manager: 'Manager', staff: 'Staff' };
   const BASIS = { month: 'Days in that month', '30': 'Fixed 30 days', '26': 'Fixed 26 days', working: 'Working days only (week-offs excluded)' };
 
@@ -1362,7 +1362,7 @@
       [['Present', c.P, 'P'], ['Absent', c.AB, 'AB'], ['Half Day', c.HD, ''], ['Leave', c.PL, ''], ['Fine', hrs(sm.fineMin || 0), ''], ['Weekly Off', c.WO, ''],
         ['Punch In', (sm.punchIn || 0) + (pend ? ' (+' + pend + ')' : ''), ''], ['Punch Out', sm.punchOut || 0, ''], ['Not Marked', c.N, '']].map(x => '<div><small>' + x[0] + '</small><b class="' + x[2] + '">' + x[1] + '</b></div>').join('') + '</div>';
     if (pend) b += '<div class="alertrow" id="rv">' + ic('alert', 18) + '<span>' + pend + ' Approval Pending' + (S.attDate === j.today ? ' for Today' : '') + '</span><em>Review</em></div>';
-    if (j.holiday) b += '<div class="holban">🎉 Holiday: <b>' + esc(j.holiday) + '</b> – staff who work today get an extra day\'s pay</div>';
+    if (j.hol) b += holBanner(j.hol);
     b += '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search staff"></div>';
     const groups = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' };
     const byType = {}; list.forEach(s => { const t = (S.staffType && S.staffType[s.id]) || 'monthly'; (byType[t] = byType[t] || []).push(s); });
@@ -1395,7 +1395,7 @@
     return '<div class="staff" data-id="' + esc(s.id) + '" data-n="' + esc(s.name.toLowerCase()) + '"><div class="h"><b>' + esc(s.name) + '</b><span class="rs">' + esc(right) + '</span></div>' + btns +
       (shiftLine ? '<div class="meta">' + esc(shiftLine) + '</div>' : '') + (badges ? '<div style="margin-top:6px">' + badges + '</div>' : '') + '</div>';
   }
-  const ST2 = { P: 'Present', HD: 'Half Day', AB: 'Absent', PL: 'Leave', WO: 'Weekly Off' };
+  const ST2 = { P: 'Present', HD: 'Half Day', AB: 'Absent', PL: 'Leave', WO: 'Weekly Off', HU: 'Holiday (unpaid)' };
 
   function bindAttCards(list, j, f) {
     $$('.staff').forEach(card => {
@@ -1635,7 +1635,7 @@
         (m.role === 'mainadmin' ? row('as', 'sliders', 'Attendance rules', 'Half-day hours, grace, radius') : '') + '</div>';
       b += '<div class="sec">Staff setup' + (curFirm() ? ' – ' + esc(curFirm().name) : '') + '</div><div class="menu">' +
         (isAdmin() ? row('t1', 'clock', 'Shift Templates', 'Shift timings for groups of staff') + row('t2', 'att', 'Attendance Templates', 'Selfie punch, locations and break') + row('t3', 'alert', 'Fine Rule Templates', 'Late, early exit and break rules') : '') +
-        (isAdmin() ? row('ho', 'cal', 'Holiday List', 'Festival holidays, paid automatically') : '') +
+        (isAdmin() || hasPerm('att_mark') ? row('ho', 'cal', 'Holiday List', 'Indian holidays – working day or paid holiday') : '') +
         (isAdmin() || hasPerm('staff_edit') ? row('sa', 'wallet', 'Salary Details Access', 'What staff can see in their app') : '') +
         (hasPerm('staff_view') ? row('us', 'phone', 'Staff App Usage', 'Who is using the app, invite others') : '') +
         (isAdmin() ? row('bm', 'send', 'Broadcast Messages', 'Send a notice to all staff') : '') +
@@ -1890,7 +1890,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.1.4</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.2</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -2097,27 +2097,80 @@
   }
 
   // ================= HOLIDAYS =================
+  // ---- holiday decision (working day / paid holiday for chosen pay types) ----
+  const HOL_T = [['all', 'All staff'], ['monthly', 'Monthly salary staff'], ['daily', 'Daily wage staff'], ['hourly', 'Hourly staff']];
+  function holWho(h) { return h.payTypes.indexOf('all') >= 0 ? 'all staff' : h.payTypes.map(t => ({ monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' }[t])).join(', ') + ' staff'; }
+  function holStatus(h) {
+    if (h.status === 'decide') return '<span class="hst dec">Decide</span>';
+    if (h.status === 'working') return '<span class="hst wrk">Working day</span>';
+    return '<span class="hst pd">Paid – ' + esc(holWho(h)) + '</span>';
+  }
+  function holBanner(h) {
+    const btn = h.canDecide ? ' <button class="btn sm" data-hdec="' + esc(h.id) + '" style="width:auto;padding:5px 12px;margin-left:6px">' + (h.status === 'decide' ? 'Decide' : 'Change') + '</button>' : '';
+    if (h.status === 'decide') return '<div class="holban dec">🗓️ <b>' + esc(h.name) + '</b> – not decided yet, so it counts as a <b>working day</b>.' + btn + '</div>';
+    if (h.status === 'working') return '<div class="holban wrk">🗓️ ' + esc(h.name) + ' – <b>working day</b>' + btn + '</div>';
+    return '<div class="holban">🎉 Holiday: <b>' + esc(h.name) + '</b> – paid for ' + esc(holWho(h)) + '. Those who work get an extra day\'s pay.' + btn + '</div>';
+  }
+  document.addEventListener('click', e => { const x = e.target.closest && e.target.closest('[data-hdec]'); if (!x) return; e.preventDefault(); holDecide(x.dataset.hdec); });
+  async function holDecide(id, h) {
+    if (!h) { const f = curFirm(); const j = await api('listHolidays', { firmId: f.id, year: S.holYear || todayStr().slice(0, 4) }); h = j.list.find(x => x.id === id); if (!h) { const j2 = await api('listHolidays', { firmId: f.id, year: String(Number(todayStr().slice(0, 4)) + 1) }); h = j2.list.find(x => x.id === id); } }
+    if (!h) return toast('Holiday not found', true);
+    const p = h.date.split('-').map(Number);
+    const cur = h.status === 'paid' ? h.payTypes : ['all'];
+    modal('<h3>' + esc(h.name) + '</h3><div class="muted" style="margin-bottom:12px">' + p[2] + ' ' + MN[p[1] - 1] + ' ' + p[0] + ' · ' + DAYS[new Date(p[0], p[1] - 1, p[2]).getDay()] + '</div>' +
+      '<div class="hchoice"><button data-c="working" class="' + (h.status === 'working' ? 'on' : '') + '"><b>💼 Working day</b><small>Normal day – staff must come</small></button>' +
+      '<button data-c="paid" class="' + (h.status === 'paid' ? 'on' : '') + '"><b>🎉 Paid holiday</b><small>Shop closed – staff get paid</small></button></div>' +
+      '<div id="hwho" class="' + (h.status === 'paid' ? '' : 'hidden') + '"><div class="sec" style="margin-top:6px">Paid holiday for</div>' +
+      HOL_T.map(t => '<label class="chk"><input type="checkbox" class="hwt" value="' + t[0] + '"' + (cur.indexOf(t[0]) >= 0 || (t[0] !== 'all' && cur.indexOf('all') >= 0) ? ' checked' : '') + '> ' + t[1] + '</label>').join('') +
+      '<div class="muted" style="font-size:13px;margin:6px 0">Staff not included get <b>Holiday – unpaid</b> if they stay home (not counted as absent). Anyone included who works gets an extra day\'s pay.</div></div>' +
+      '<div class="gap"></div><button class="btn" id="hsv"' + (h.status === 'decide' ? ' disabled' : '') + '>Save</button><div class="gap"></div><button class="btn ghost" id="hcx">Cancel</button>');
+    let choice = h.status === 'decide' ? '' : h.status;
+    $$('.hchoice [data-c]').forEach(x => x.onclick = () => { choice = x.dataset.c; $$('.hchoice [data-c]').forEach(y => y.classList.toggle('on', y === x)); $('#hwho').classList.toggle('hidden', choice !== 'paid'); $('#hsv').disabled = false; });
+    const all = $('.hwt[value=all]');
+    all.onchange = () => $$('.hwt').forEach(x => { if (x !== all) x.checked = all.checked; });
+    $$('.hwt').forEach(x => { if (x !== all) x.onchange = () => { all.checked = $$('.hwt').filter(y => y !== all).every(y => y.checked); }; });
+    on('hcx', closeModal);
+    on('hsv', async () => {
+      const types = all.checked ? ['all'] : $$('.hwt:checked').map(x => x.value).filter(v => v !== 'all');
+      try { await api('decideHoliday', { id: h.id, status: choice, payTypes: types }); closeModal(); toast(choice === 'working' ? h.name + ': working day' : h.name + ': paid holiday'); route(); }
+      catch (e) { toast(e.message, true); }
+    });
+  }
   async function renderHolidays() {
     const f = curFirm(); if (!f) return go('#/home');
     S.holYear = S.holYear || todayStr().slice(0, 4);
     const j = await api('listHolidays', { firmId: f.id, year: S.holYear });
-    let b = '<div class="info">On a holiday, staff who do not come are marked <b>Paid Leave</b> automatically. Staff who work that day get <b>Holiday + Present</b> (one extra day\'s pay).</div>' +
+    const undecided = j.list.filter(h => h.status === 'decide' && h.date >= todayStr()).length;
+    let b = '<div class="info">The main Indian holidays are loaded automatically every month from Google\'s "Holidays in India" calendar. Decide for each one: <b>Working day</b> or <b>Paid holiday</b> (and for which staff). Until decided, it counts as a working day, and you get a reminder from 2 days before.</div>' +
+      (j.syncError ? '<div class="err" style="margin-bottom:10px">Holiday list could not load: ' + esc(j.syncError) + (j.canEdit ? '<br><small>Main admin: in Apps Script run <b>authorizeHolidays</b> once and allow.</small>' : '') + '</div>' : '') +
+      (undecided ? '<div class="holban dec">' + undecided + ' upcoming holiday' + (undecided > 1 ? 's' : '') + ' still to decide</div>' : '') +
       '<div class="fysel"><button id="yP">' + ic('left') + '</button><span>' + S.holYear + '</span><button id="yN">' + ic('right') + '</button></div>';
     b += j.list.map(h => { const p = h.date.split('-').map(Number); const dd = new Date(p[0], p[1] - 1, p[2]);
-      return '<div class="card holc"><div class="hd"><b>' + p[2] + '</b><small>' + MN[p[1] - 1] + '</small></div><div class="t"><b>' + esc(h.name) + '</b><small>' + DAYS[dd.getDay()] + (h.all ? ' · All businesses' : '') + '</small></div>' +
-        (j.canEdit ? '<button class="ib" data-x="' + esc(h.id) + '">' + ic('x', 18) + '</button>' : '') + '</div>'; }).join('') || emptyState('No holidays added for ' + S.holYear);
-    if (j.canEdit) b += '<div style="height:70px"></div><div class="slbar"><button class="btn" id="add">＋ Add Holiday</button></div>';
+      return '<div class="card holc' + (h.canDecide ? ' tap' : '') + '" data-h="' + esc(h.id) + '"><div class="hd"><b>' + p[2] + '</b><small>' + MN[p[1] - 1] + '</small></div><div class="t"><b>' + esc(h.name) + '</b><small>' + DAYS[dd.getDay()] + (h.all ? ' · All businesses' : '') + (h.source === 'google' ? ' · auto' : '') + '</small>' + holStatus(h) + '</div>' +
+        (j.canEdit ? '<button class="ib" data-x="' + esc(h.id) + '" title="Remove">' + ic('x', 18) + '</button>' : '') + '</div>'; }).join('') || emptyState('No holidays for ' + S.holYear);
+    if (j.canEdit) b += '<div class="muted center" style="font-size:12px;margin:8px 0">' + (j.lastSync ? 'List last loaded ' + esc(String(j.lastSync).slice(0, 16)) : '') + '</div><div style="height:70px"></div><div class="slbar"><button class="btn ghost" id="sync">⟳ Load holidays now</button><button class="btn" id="add">＋ Add Holiday</button></div>';
     page('Holiday List', b, { back: true, center: true, sub: f.name });
     on('yP', () => { S.holYear = String(Number(S.holYear) - 1); renderHolidays(); });
     on('yN', () => { S.holYear = String(Number(S.holYear) + 1); renderHolidays(); });
-    $$('[data-x]').forEach(x => x.onclick = () => confirmBox('Remove this holiday?', 'Staff marked Paid Leave for it go back to Absent if they did not punch.', 'Remove', async () => { await api('deleteHoliday', { id: x.dataset.x }); toast('Removed'); renderHolidays(); }));
+    $$('.holc.tap').forEach(c => c.onclick = e => { if (e.target.closest('[data-x]')) return; holDecide(c.dataset.h, j.list.find(h => h.id === c.dataset.h)); });
+    $$('[data-x]').forEach(x => x.onclick = () => confirmBox('Remove this holiday?', 'Staff marked Paid Leave for it go back to Absent if they did not punch. Holidays loaded automatically will not come back.', 'Remove', async () => { await api('deleteHoliday', { id: x.dataset.x }); toast('Removed'); renderHolidays(); }));
+    on('sync', async () => { try { const r = await api('syncHolidays'); toast(r.added ? r.added + ' new holiday entries added' : 'Holiday list is up to date'); renderHolidays(); } catch (e) { toast(e.message, true); renderHolidays(); } });
     on('add', () => {
-      modal('<h3>Add holiday</h3><label class="f"><span>Date</span><input type="date" id="hd"></label><label class="f"><span>Holiday name</span><input type="text" id="hn" placeholder="e.g. Diwali"></label>' +
+      modal('<h3>Add holiday</h3><label class="f"><span>Date</span><input type="date" id="hd"></label><label class="f"><span>Holiday name</span><input type="text" id="hn" placeholder="e.g. Chhath Puja"></label>' +
+        '<div class="sec">Paid holiday for</div>' + HOL_T.map(t => '<label class="chk"><input type="checkbox" class="nht" value="' + t[0] + '" checked> ' + t[1] + '</label>').join('') +
         (S.me.role === 'mainadmin' ? '<label class="chk"><input type="checkbox" id="hall"> For all businesses</label>' : '') + '<div class="gap"></div><button class="btn" id="hs">Save</button><div class="gap"></div><button class="btn ghost" id="hc">Cancel</button>');
+      const all = $('.nht[value=all]');
+      all.onchange = () => $$('.nht').forEach(x => { if (x !== all) x.checked = all.checked; });
+      $$('.nht').forEach(x => { if (x !== all) x.onchange = () => { all.checked = $$('.nht').filter(y => y !== all).every(y => y.checked); }; });
       on('hc', closeModal);
-      on('hs', async () => { try { await api('saveHoliday', { firmId: f.id, date: val('hd'), name: val('hn'), allFirms: $('#hall') ? $('#hall').checked : false }); closeModal(); S.holYear = val('hd').slice(0, 4) || S.holYear; toast('Holiday added'); renderHolidays(); } catch (e) { toast(e.message, true); } });
+      on('hs', async () => {
+        const types = all.checked ? ['all'] : $$('.nht:checked').map(x => x.value).filter(v => v !== 'all');
+        if (!types.length) return toast('Choose who gets the paid holiday', true);
+        try { await api('saveHoliday', { firmId: f.id, date: val('hd'), name: val('hn'), payTypes: types, allFirms: $('#hall') ? $('#hall').checked : false }); closeModal(); S.holYear = val('hd').slice(0, 4) || S.holYear; toast('Holiday added'); renderHolidays(); } catch (e) { toast(e.message, true); }
+      });
     });
   }
+
 
   // ================= SALARY ACCESS LEVELS (like PagarBook) =================
   const SAL_LV = [['all', 'All Months', 'View salary slips for every month, including the current'], ['locked', 'All Locked Months', 'View salary slips only for payroll locked months'],
