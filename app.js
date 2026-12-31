@@ -153,8 +153,53 @@
 
   function clearLogin() { cacheClear(true); ls(PIN_KEY, null); ls('sb_pin_fails', null); S.token = ''; S.me = null; ls('sb_token', null); S.login = { step: 'mobile', mobile: S.mobile, sentTo: '', msg: '', warn: '' }; }
 
-  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
-  window.addEventListener('hashchange', route);
+  // ---------------- navigation (app-style back button) ----------------
+  // Every history entry remembers its depth: Home and the bottom-bar tabs are depth 0.
+  // Opening a tab or Home goes back to depth 0 instead of piling up pages, so Back on Home leaves the app,
+  // and Back never walks through old screens (or pages of deleted staff).
+  const ROOTS = ['#/home', '#/attendance', '#/my', '#/locations', '#/account'];
+  const isRoot = h => !h || h === '#' || h === '#/' || ROOTS.indexOf(h) >= 0;
+  let lastD = 0, keepD = null, navPending = null;
+  const depth = () => (history.state && typeof history.state.d === 'number') ? history.state.d : 0;
+  function stamp() {
+    const st = history.state;
+    if (st && typeof st.d === 'number') { lastD = st.d; return; }
+    const d = keepD !== null ? keepD : (isRoot(location.hash) ? 0 : lastD + 1);
+    keepD = null;
+    try { history.replaceState({ d: d }, ''); } catch (_) { }
+    lastD = d;
+  }
+  function replaceHash(h) { keepD = isRoot(h) ? 0 : depth(); location.replace(h); }
+  // Go to a root page (optionally then open one page on top of it), dropping everything in between.
+  function goRoot(root, then) {
+    const d = depth();
+    if (d > 0) { navPending = { root: root, then: then || '' }; history.go(-d); return; }
+    if (location.hash !== root) { navPending = { then: then || '' }; replaceHash(root); return; }
+    if (then) location.hash = then; else route();
+  }
+  function go(hash) {
+    if (location.hash === hash) return route();
+    if (isRoot(hash)) return goRoot(hash);
+    location.hash = hash;
+  }
+  function onNav() {
+    if (navPending && navPending.root && depth() === 0) {
+      const p = navPending; navPending = { then: p.then };
+      if (location.hash !== p.root) { replaceHash(p.root); return; }
+    }
+    if (navPending && navPending.then) { const t = navPending.then; navPending = null; stamp(); location.hash = t; return; }
+    navPending = null;
+    stamp(); route();
+  }
+  window.addEventListener('hashchange', onNav);
+  if (!history.state || typeof history.state.d !== 'number') { try { history.replaceState({ d: isRoot(location.hash) ? 0 : 1 }, ''); } catch (_) { } }
+  lastD = depth();
+  // bottom bar links behave like tabs
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('nav.nav a[href^="#/"]');
+    if (!a) return;
+    e.preventDefault(); go(a.getAttribute('href'));
+  });
 
   function firmList() { return (S.me && S.me.firms) || []; }
   function curFirm() { return firmList().find(f => f.id === S.firm) || firmList()[0] || null; }
@@ -164,7 +209,7 @@
   // ---------------- router ----------------
   async function route() {
     routeAt = Date.now();
-    if (S.gone && Object.keys(S.gone).some(id => location.hash.indexOf(id) >= 0)) { location.replace('#/staff'); return; }
+    if (S.gone && Object.keys(S.gone).some(id => location.hash.indexOf(id) >= 0)) { goRoot('#/home', '#/staff'); return; }
     closeModal();
     if (!S.token) return renderLogin();
     if (!S.me) {
@@ -625,7 +670,7 @@
       toast(r.removed === 'deleted' ? 'Deleted' : 'Deleted (history kept)');
       // go straight back to the list; pages of the deleted person are skipped if Back is pressed later
       (S.gone = S.gone || {})[u.id] = 1;
-      location.replace(u.role === 'staff' || u.onPayroll ? '#/staff' : '#/team');
+      goRoot('#/home', u.role === 'staff' || u.onPayroll ? '#/staff' : '#/team');
     }));
     on('resetP', () => {
       modal('<h3>Reset password?</h3><p>' + esc(u.name) + '\'s password will be set to <b>' + (u.role === 'admin' ? '54321' : '12345') + '</b>. They will be logged out and must set a new password at next login.</p>' +
@@ -980,7 +1025,7 @@
     app.innerHTML =
       '<div class="top' + (opts.center ? ' center' : '') + '">' + (opts.back ? '<button class="back" id="backBtn">' + ic('back') + '</button>' : '') + '<h1>' + esc(title) + (opts.sub ? '<small class="hsub">' + esc(opts.sub) + '</small>' : '') + '</h1>' + sel + (opts.right || '') + '</div>' +
       '<div class="wrap">' + body + '</div>' + (opts.noNav ? '' : nav());
-    if ($('#backBtn')) $('#backBtn').onclick = () => history.length > 1 ? history.back() : go('#/home');
+    if ($('#backBtn')) $('#backBtn').onclick = () => depth() > 0 ? history.back() : go('#/home');
     if ($('#firmSel')) $('#firmSel').onchange = e => { S.firm = e.target.value; ls('sb_firm', S.firm); route(); };
   }
 
@@ -1890,7 +1935,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.2</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.2.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
