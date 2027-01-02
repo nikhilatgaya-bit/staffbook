@@ -962,14 +962,38 @@
       '<a class="btn" href="kiosk.html">🙂 Open kiosk mode on this device</a><div class="gap"></div>';
     b += j.kiosks.length ? j.kiosks.map(k => '<div class="card" data-id="' + esc(k.id) + '"><div class="trow"><b>' + esc(k.name) + '</b>' + (k.active ? '<span class="badge admin">Active</span>' : '<span class="badge off">Off</span>') + '</div>' +
       '<div class="muted">' + esc(k.firms.join(', ')) + '</div><div class="muted">Last online: ' + esc(k.lastSeen || '–') + ' · Match ' + SL[k.settings.strict] + ' · Blink ' + k.settings.blink + ' · Repeat gap ' + k.settings.gapMin + ' min · ' + (k.settings.scanMode === 'single' ? 'Single scan = Present' : 'In & Out scans') + '</div>' +
-      (k.canEdit ? '<div class="row2" style="margin-top:8px"><button class="btn ghost sm tg">' + (k.active ? 'Switch off' : 'Switch on') + '</button><button class="btn warn sm dl">Remove</button></div>' : '') + '</div>').join('')
+      (k.canEdit ? '<button class="btn sm st" style="margin-top:8px">' + ic('sliders', 16) + ' Kiosk settings</button><div class="row2" style="margin-top:8px"><button class="btn ghost sm tg">' + (k.active ? 'Switch off' : 'Switch on') + '</button><button class="btn warn sm dl">Remove</button></div>' : '') + '</div>').join('')
       : '<div class="card muted center">No kiosks yet.</div>';
     page('Kiosks', b, { back: true });
     $$('.card[data-id]').forEach(c => {
       const k = j.kiosks.find(x => x.id === c.dataset.id);
-      const tg = $('.tg', c), dl = $('.dl', c);
+      const tg = $('.tg', c), dl = $('.dl', c), stb = $('.st', c);
+      if (stb) stb.onclick = () => kioskSettingsForm(k);
       if (tg) tg.onclick = async () => { try { await api('saveKioskSettings', { id: k.id, active: !k.active, settings: {} }); renderKiosks(); } catch (e) { toast(e.message, true); } };
       if (dl) dl.onclick = () => confirmBox('Remove kiosk "' + k.name + '"?', 'That device will stop taking attendance. Faces stay saved.', 'Remove', async () => { await api('deleteKiosk', { id: k.id }); toast('Removed'); renderKiosks(); });
+    });
+  }
+
+  function kioskSettingsForm(k) {
+    const st = k.settings || {};
+    const opt = (list, cur) => list.map(o => '<option value="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + o[1] + '</option>').join('');
+    modal('<div class="sht2"><b>Kiosk settings</b><button id="mx">' + ic('x', 20) + '</button></div>' +
+      '<label class="f"><span>Device name</span><input type="text" id="kn" maxlength="60" value="' + esc(k.name) + '"></label>' +
+      '<label class="f"><span>Attendance by</span><select id="ksm">' + opt([['inout', 'In & Out scans (business half-day rule applies)'], ['single', 'Single scan = Present']], st.scanMode || 'inout') + '</select></label>' +
+      '<small class="muted" id="ksmh"></small>' +
+      '<label class="f" style="margin-top:10px"><span>Face Detection Check</span><select id="kst">' + opt([['strict', 'Strict – fewer wrong matches'], ['normal', 'Normal'], ['relaxed', 'Relaxed – easier in poor light']], st.strict || 'normal') + '</select></label>' +
+      '<label class="f"><span>Accidental Attendance Check</span><select id="kgp">' + opt([['0', 'Off'], ['2', '2 minutes'], ['5', '5 minutes'], ['10', '10 minutes'], ['30', '30 minutes']], st.gapMin || '2') + '</select></label>' +
+      '<label class="f"><span>Blink Check</span><select id="kbl">' + opt([['off', 'Off'], ['on', 'On – staff must blink']], st.blink || 'off') + '</select></label>' +
+      '<small class="muted">"Attendance by" works from the next scan. The other settings reach the kiosk within 10 minutes, or at once when it is restarted.</small>' +
+      '<div class="row2" style="margin-top:12px"><button class="btn ghost" id="kc">Cancel</button><button class="btn" id="ks">Save</button></div>');
+    const hint = () => { $('#ksmh').textContent = $('#ksm').value === 'single' ? 'First scan of the day marks Present. A later scan only saves the Out time (no breaks, no early-out fine).' : 'First scan = In, last scan = Out. Present or Half Day as per the business Attendance rules.'; };
+    $('#ksm').onchange = hint; hint();
+    on('mx', closeModal); on('kc', closeModal);
+    on('ks', async () => {
+      try {
+        await api('saveKioskSettings', { id: k.id, settings: { name: val('kn'), scanMode: $('#ksm').value, strict: $('#kst').value, gapMin: $('#kgp').value, blink: $('#kbl').value } });
+        closeModal(); toast('Kiosk settings saved'); renderKiosks();
+      } catch (e) { toast(e.message, true); }
     });
   }
 
@@ -1943,7 +1967,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.3</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.3.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }

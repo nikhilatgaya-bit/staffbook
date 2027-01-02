@@ -184,6 +184,8 @@
   }
   setInterval(() => { if (navigator.onLine) syncQueue(); }, 20000);
   window.addEventListener('online', () => syncQueue());
+  // pick up settings changed from the main app (and new faces) every 10 minutes while scanning
+  setInterval(() => { if (navigator.onLine && K.key && K.mode === 'scan') refreshData(true).catch(() => { }); }, 10 * 60000);
   function updateFoot() {
     const f = $('#kfoot'); if (!f) return;
     const parts = [];
