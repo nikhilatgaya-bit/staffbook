@@ -248,6 +248,8 @@
       if (v === 'tpl') return await renderTplForm(h[2], h[3]);
       if (v === 'holidays') return await renderHolidays();
       if (v === 'salaccess') return await renderSalAccess();
+      if (v === 'attrules') return await renderAttRules();
+      if (v === 'punchloc') return await renderPunchLoc();
       if (v === 'usage') return await renderUsage();
       if (v === 'messages') return await renderMessages();
       if (v === 'backups') return await renderBackups();
@@ -480,7 +482,7 @@
     if (d.punches.length) {
       h += '<div class="sec">Punches</div>' + d.punches.map(p =>
         '<div class="punch"><div class="ph" data-p="' + esc(p.id) + '">' + (p.hasPhoto ? '📷' : (p.source === 'manual' ? '✍' : '')) + '</div><div class="t"><b>' + esc(p.label) + ' · ' + esc(p.time) + '</b> ' + (pst[p.status] || '') +
-        '<br><small class="muted">' + (p.source === 'manual' ? 'Entered by ' + esc(p.reviewedBy) : (p.inside ? '📍 ' + esc(p.locName) + ' (' + esc(p.distance) + ' m)' : '⚠ Outside' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '')) +
+        '<br><small class="muted">' + (p.source === 'manual' ? 'Entered by ' + esc(p.reviewedBy) : p.field ? '🚶 ' + esc(p.locName) : (p.inside ? '📍 ' + esc(p.locName) + ' (' + esc(p.distance) + ' m)' : '⚠ Outside' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '')) +
         (p.lat ? ' · <a href="https://maps.google.com/?q=' + esc(p.lat) + ',' + esc(p.lng) + '" target="_blank">Map</a>' : '')) + '</small></div></div>').join('');
     }
     if (d.fines.length) h += '<div class="sec">Fines</div>' + d.fines.map(f => '<div class="log"><b>' + esc(f.label) + '</b> · ' + hrs(f.fineMin) + ' · ' + (f.status === 'pending' ? 'Pending' : f.status === 'pardoned' ? 'Pardoned' : '₹' + f.amount) + '</div>').join('');
@@ -538,7 +540,7 @@
     if (id === 'new') {
       const f = curFirm();
       u = { id: '', name: '', mobile: '', role: newRole || 'staff', firmId: f ? f.id : '', accessFirms: [], perms: [], onPayroll: (newRole || 'staff') === 'staff',
-        payType: 'monthly', salary: '', weekOff: ['0'], weekOffPaid: true, salaryView: true, selfie: false, breakOn: false, breakMin: '', shiftStart: '', shiftEnd: '', joinDate: todayStr(), active: true, canEdit: true, canReset: false };
+        payType: 'monthly', salary: '', weekOff: ['0'], weekOffPaid: true, salaryView: true, selfie: false, geoFree: false, breakOn: false, breakMin: '', shiftStart: '', shiftEnd: '', joinDate: todayStr(), active: true, canEdit: true, canReset: false };
     } else {
       u = (await api('getUser', { id: id })).user;
     }
@@ -605,7 +607,9 @@
       '<label class="chk"><input type="checkbox" id="breakOn"' + (u.breakOn ? ' checked' : '') + dis + '> Lunch break in/out</label>' +
       '<label class="f" id="breakBox" style="margin-top:10px"><span>Allowed break (minutes)</span><input type="number" id="breakMin" min="0" inputmode="numeric" value="' + esc(u.breakMin) + '"' + dis + '></label>' +
       '<div id="locBox"><div class="sec">Can punch at</div>' + (locs.length ? locs.map(l => '<label class="chk"><input type="checkbox" class="lc" value="' + esc(l.id) + '"' + (u.locations.indexOf(l.id) >= 0 ? ' checked' : '') + dis + '> ' + esc(l.name) + ' <small class="muted">(' + l.radius + ' m)</small></label>').join('')
-        : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') + '</div></div>' +
+        : '<div class="muted">No locations added yet' + (isAdmin() ? ' – add them under Home → Locations.' : '.') + '</div>') +
+        '<label class="f" style="margin-top:10px"><span>Punch location</span><select id="geoFree"' + dis + '><option value="">Only at allowed locations (outside = approval)</option><option value="Y"' + (u.geoFree ? ' selected' : '') + '>Anywhere – field staff (no approval)</option></select></label>' +
+        '<small class="muted" id="geoHint">Field staff can punch from any place. Selfie, GPS location and address are still saved. GPS must be on.</small></div></div>' +
       tplSel('fine', u.fineTpl, 'Default rule (manager decides)', 'Fine rule') +
       '</div></div>';
 
@@ -627,6 +631,7 @@
       $('#payBox').classList.toggle('hidden', !pay);
       $('#breakBox').classList.toggle('hidden', !$('#breakOn').checked);
       $('#locBox').classList.toggle('hidden', !$('#selfie').checked);
+      $('#geoHint').classList.toggle('hidden', $('#geoFree').value !== 'Y');
       $('#shiftRow').classList.toggle('hidden', !!$('#shiftTpl').value);
       $('#attCustom').classList.toggle('hidden', !!$('#attTpl').value);
       const firmChanged = $('#firmId').value !== u.firmId;
@@ -636,7 +641,7 @@
       const pt = $('#payType').value;
       $('#salLbl').textContent = pt === 'monthly' ? 'Monthly salary (₹)' : pt === 'daily' ? 'Daily wage (₹)' : 'Hourly rate (₹)';
     };
-    ['role', 'onPayroll', 'breakOn', 'payType', 'selfie', 'shiftTpl', 'attTpl', 'firmId', 'weekOffPaid', 'salary'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
+    ['role', 'onPayroll', 'breakOn', 'payType', 'selfie', 'geoFree', 'shiftTpl', 'attTpl', 'firmId', 'weekOffPaid', 'salary'].forEach(i => { const e = document.getElementById(i); if (e) e.addEventListener('change', sync); });
     if ($('#salary')) $('#salary').addEventListener('input', sync);
     sync();
 
@@ -648,7 +653,7 @@
         onPayroll: role === 'staff' || $('#onPayroll').checked, firmId: $('#firmId').value, payType: $('#payType').value, salary: val('salary'),
         joinDate: val('joinDate'), shiftStart: val('shiftStart'), shiftEnd: val('shiftEnd'), weekOff: $$('.wo:checked').map(x => x.value),
         weekOffPaid: $('#weekOffPaid').checked, selfie: $('#selfie').checked, breakOn: $('#breakOn').checked, breakMin: val('breakMin'),
-        locations: $$('.lc:checked').map(x => x.value), salaryView: $('#salaryView').value,
+        locations: $$('.lc:checked').map(x => x.value), geoFree: $('#geoFree').value === 'Y', salaryView: $('#salaryView').value,
         shiftTpl: $('#shiftTpl').value, attTpl: $('#attTpl').value, fineTpl: $('#fineTpl').value, effMonth: val('effMonth'), salaryNote: val('salNote')
       };
       if (d.onPayroll && d.salary === '') return toast('Enter salary / rate', true);
@@ -759,14 +764,15 @@
     if (S.me.role !== 'mainadmin') return go('#/home');
     const s = (await api('getSettings')).settings;
     const b = '<div class="card">' +
-      '<label class="f"><span>Half day if worked less than (hours)</span><input type="number" step="0.25" id="sh" value="' + esc(s.halfDayHours) + '"></label>' +
-      '<label class="f"><span>Late / early-out grace (minutes)</span><input type="number" id="sg" value="' + esc(s.graceMin) + '"></label>' +
       '<label class="f"><span>Default location radius (metres)</span><input type="number" id="sr" value="' + esc(s.defaultRadius) + '"></label>' +
+      '<small class="muted">Used for geo locations that have no radius of their own.</small><div class="gap"></div>' +
       '<button class="btn" id="ss">Save</button></div>' +
-      '<div class="muted">Rules: no punch = Absent (Week Off on a week-off day) · punch in + out = Present, or Half Day below the hours above · no punch-out = Half Day until a manager decides. Days are closed every night around 12:30 AM. Manual marks by a manager are never changed automatically.</div>';
-    page('Settings', b, { back: true });
+      '<div class="info">Half-day hours, late and early-out grace are now set for each business: Settings → <b>Attendance rules</b>.</div>' +
+      '<button class="btn ghost" id="toAr">Open Attendance rules</button>';
+    page('Location radius', b, { back: true });
+    on('toAr', () => go('#/attrules'));
     on('ss', async () => {
-      try { await api('saveSettings', { settings: { halfDayHours: val('sh'), graceMin: val('sg'), defaultRadius: val('sr') } }); toast('Saved'); }
+      try { await api('saveSettings', { settings: { halfDayHours: s.halfDayHours, graceMin: s.graceMin, defaultRadius: val('sr') } }); toast('Saved'); }
       catch (e) { toast(e.message, true); }
     });
   }
@@ -955,7 +961,7 @@
     let b = '<div class="info">To set up a kiosk, open <b>Kiosk mode</b> on the phone or tablet that will stay at the entrance, log in, and tick the businesses it serves. Then add (enroll) staff faces from the kiosk or from each staff member\'s page.</div>' +
       '<a class="btn" href="kiosk.html">🙂 Open kiosk mode on this device</a><div class="gap"></div>';
     b += j.kiosks.length ? j.kiosks.map(k => '<div class="card" data-id="' + esc(k.id) + '"><div class="trow"><b>' + esc(k.name) + '</b>' + (k.active ? '<span class="badge admin">Active</span>' : '<span class="badge off">Off</span>') + '</div>' +
-      '<div class="muted">' + esc(k.firms.join(', ')) + '</div><div class="muted">Last online: ' + esc(k.lastSeen || '–') + ' · Match ' + SL[k.settings.strict] + ' · Blink ' + k.settings.blink + ' · Repeat gap ' + k.settings.gapMin + ' min</div>' +
+      '<div class="muted">' + esc(k.firms.join(', ')) + '</div><div class="muted">Last online: ' + esc(k.lastSeen || '–') + ' · Match ' + SL[k.settings.strict] + ' · Blink ' + k.settings.blink + ' · Repeat gap ' + k.settings.gapMin + ' min · ' + (k.settings.scanMode === 'single' ? 'Single scan = Present' : 'In & Out scans') + '</div>' +
       (k.canEdit ? '<div class="row2" style="margin-top:8px"><button class="btn ghost sm tg">' + (k.active ? 'Switch off' : 'Switch on') + '</button><button class="btn warn sm dl">Remove</button></div>' : '') + '</div>').join('')
       : '<div class="card muted center">No kiosks yet.</div>';
     page('Kiosks', b, { back: true });
@@ -1677,10 +1683,12 @@
         (hasPerm('kiosk') ? row('ks', 'face', 'Face Kiosk', 'Kiosk devices and face enrollment') : '') +
         (isAdmin() && hasPerm('pay_view') ? row('ml', 'lock', 'Salary month lock') : '') +
         (isAdmin() ? row('ob', 'layers', 'Opening balances') : '') +
-        (m.role === 'mainadmin' ? row('as', 'sliders', 'Attendance rules', 'Half-day hours, grace, radius') : '') + '</div>';
+        (isAdmin() || hasPerm('att_mark') ? row('ar', 'sliders', 'Attendance rules', 'Half day, late and early-out – per business') : '') +
+        (m.role === 'mainadmin' ? row('as', 'pin', 'Location radius', 'Default geo-location radius') : '') + '</div>';
       b += '<div class="sec">Staff setup' + (curFirm() ? ' – ' + esc(curFirm().name) : '') + '</div><div class="menu">' +
         (isAdmin() ? row('t1', 'clock', 'Shift Templates', 'Shift timings for groups of staff') + row('t2', 'att', 'Attendance Templates', 'Selfie punch, locations and break') + row('t3', 'alert', 'Fine Rule Templates', 'Late, early exit and break rules') : '') +
         (isAdmin() || hasPerm('att_mark') ? row('ho', 'cal', 'Holiday List', 'Indian holidays – working day or paid holiday') : '') +
+        (isAdmin() || hasPerm('staff_edit') ? row('pz', 'pin', 'Punch Location', 'Field staff who can punch anywhere') : '') +
         (isAdmin() || hasPerm('staff_edit') ? row('sa', 'wallet', 'Salary Details Access', 'What staff can see in their app') : '') +
         (hasPerm('staff_view') ? row('us', 'phone', 'Staff App Usage', 'Who is using the app, invite others') : '') +
         (isAdmin() ? row('bm', 'send', 'Broadcast Messages', 'Send a notice to all staff') : '') +
@@ -1694,7 +1702,7 @@
     on('cp', () => go('#/password')); on('pl', () => go('#/applock'));
     on('me', () => go('#/user/' + m.id));
     on('fi', () => go('#/firms')); on('tm', () => go('#/team')); on('lo2', () => go('#/locations')); on('ks', () => go('#/kiosks'));
-    on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings'));
+    on('ml', () => go('#/salary')); on('ob', () => go('#/opening')); on('as', () => go('#/settings')); on('ar', () => go('#/attrules')); on('pz', () => go('#/punchloc'));
     on('t1', () => go('#/templates/shift')); on('t2', () => go('#/templates/att')); on('t3', () => go('#/templates/fine'));
     on('ho', () => go('#/holidays')); on('po', () => go('#/payout')); on('al', () => go('#/activity')); on('bu', () => go('#/backups')); on('sa', () => go('#/salaccess')); on('us', () => go('#/usage')); on('bm', () => go('#/messages'));
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
@@ -1812,11 +1820,11 @@
       if (!pos) return toast('Waiting for location…', true);
       const b = $('#cxSub', panel); b.disabled = true; b.textContent = 'Submitting…';
       try {
-        const r = await api('punch', { type: type, lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy, photo: photo, device: device() });
+        const r = await api('punch', { type: type, lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy, photo: photo, device: device(), addr: addr });
         close();
         const p = r.punch;
-        modal('<div class="center"><div style="font-size:46px">' + (p.inside ? '✅' : '⏳') + '</div><h3>' + esc(p.label) + ' at ' + esc(t12(p.time)) + '</h3>' +
-          (p.inside ? '<div class="muted">' + esc(p.locName) + ' (' + esc(p.distance) + ' m)</div>' : '<div class="warnbox" style="margin-top:10px">Outside allowed location' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '') + '. Sent to manager for approval.</div>') +
+        modal('<div class="center"><div style="font-size:46px">' + (p.inside || p.field ? '✅' : '⏳') + '</div><h3>' + esc(p.label) + ' at ' + esc(t12(p.time)) + '</h3>' +
+          (p.field ? '<div class="muted">' + esc(p.locName) + '</div>' : p.inside ? '<div class="muted">' + esc(p.locName) + ' (' + esc(p.distance) + ' m)</div>' : '<div class="warnbox" style="margin-top:10px">Outside allowed location' + (p.locName ? ' – ' + esc(p.distance) + ' m from ' + esc(p.locName) : '') + '. Sent to manager for approval.</div>') +
           '<div class="gap"></div><button class="btn" id="okP">OK</button></div>');
         on('okP', closeModal);
         drawToday(r.today);
@@ -1935,7 +1943,7 @@
     const row = (id, icn, t, red) => '<button id="' + id + '" class="srow"><i' + (red ? ' class="redi"' : '') + '>' + ic(icn) + '</i><span>' + t + '</span>' + ic('right', 20) + '</button>';
     app.innerHTML = '<div class="band"></div><div class="wrap" style="padding-top:0"><div class="bandp"><div class="bav" style="' + (m.thumb ? 'background-image:url(' + m.thumb + ')' : '') + '">' + (m.thumb ? '' : esc(initials(m.name))) + '</div><b>' + esc(m.name) + '</b></div>' +
       '<div class="slist">' + row('as', 'user', 'Account Settings') + row('pi', 'info', 'Personal Info') + row('ei', 'firm', 'Employment Information') + row('lg', 'book', 'Language / भाषा') + row('lo', 'logout', 'Logout', true) + '</div>' +
-      '<div class="center muted" style="margin-top:18px">App Version: v6.2.1</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
+      '<div class="center muted" style="margin-top:18px">App Version: v6.3</div><div class="credit">Developed by : Nikhil</div></div>' + nav();
     on('as', () => go('#/acct')); on('pi', () => go('#/pinfo')); on('ei', () => go('#/einfo')); on('lg', langSheet);
     on('lo', () => confirmBox('Log out?', '', 'Log out', logout));
   }
@@ -1971,7 +1979,7 @@
       b = sec('Employment Information', row('Business', u.firmName) + row('Joining Date', dd(u.joinDate)) + row('Salary Type', u.payType ? u.payType.charAt(0).toUpperCase() + u.payType.slice(1) : '') +
         (S.me.salaryView ? row(u.payType === 'daily' ? 'Daily Wage' : u.payType === 'hourly' ? 'Hourly Rate' : 'Monthly Salary', u.salary ? '₹' + Number(u.salary).toLocaleString('en-IN') : '') : '') +
         row('Shift', u.shiftStart && u.shiftEnd ? t12(u.shiftStart) + ' - ' + t12(u.shiftEnd) : '') + row('Weekly Off', wo ? wo + (u.weekOffPaid ? ' (Paid)' : ' (Unpaid)') : '') +
-        row('Lunch Break', u.breakOn ? (u.breakMin || 0) + ' min' : 'No') + row('Selfie Attendance', u.selfie ? 'Yes' : 'No'));
+        row('Lunch Break', u.breakOn ? (u.breakMin || 0) + ' min' : 'No') + row('Selfie Attendance', u.selfie ? 'Yes' : 'No') + (u.selfie ? row('Punch Location', u.geoFree ? 'Anywhere (field staff)' : 'Allowed locations only') : ''));
     }
     page(kind === 'p' ? 'Personal Info' : 'Employment Information', b, { back: true, center: true });
     $$('.isec .ih').forEach(h => h.onclick = () => h.parentNode.classList.toggle('open'));
@@ -2067,7 +2075,7 @@
   function tplSummary(t, locs) {
     const d = t.data || {};
     if (t.kind === 'shift') return t12(d.start) + ' – ' + t12(d.end);
-    if (t.kind === 'att') return (d.selfie ? 'Selfie punch' + (d.locations.length ? ' at ' + d.locations.map(id => (locs.find(l => l.id === id) || {}).name || '').filter(Boolean).join(', ') : ' (no location)') : 'No selfie punch') + ' · ' + (d.breakOn ? 'Break ' + d.breakMin + ' min' : 'No break');
+    if (t.kind === 'att') return (d.selfie && d.geoFree ? 'Selfie punch anywhere (field staff)' : d.selfie ? 'Selfie punch' + (d.locations.length ? ' at ' + d.locations.map(id => (locs.find(l => l.id === id) || {}).name || '').filter(Boolean).join(', ') : ' (no location)') : 'No selfie punch') + ' · ' + (d.breakOn ? 'Break ' + d.breakMin + ' min' : 'No break');
     return ['late', 'early', 'break'].map(k => { const x = d[k] || {}; const n = { late: 'Late', early: 'Early out', break: 'Break' }[k]; if (!x.on) return n + ': off'; return n + ': ' + (x.grace ? x.grace + ' min grace, ' : '') + (x.action ? (FINE_ACT.find(a => a[0] === x.action) || ['', ''])[1].replace(' (₹)', ' ₹' + (x.amount || 0)) + (x.auto ? ' (auto)' : '') : 'manager decides'); }).join(' · ');
   }
   async function renderTemplates(kind) {
@@ -2107,6 +2115,7 @@
       let locs = []; try { locs = (await api('listLocations', {}, true)).locations.filter(l => l.active || (d.locations || []).indexOf(l.id) >= 0); } catch (_) { }
       b += '<label class="chk"><input type="checkbox" id="tsf"' + (d.selfie ? ' checked' : '') + '> Selfie + location punch in/out (staff app)</label>' +
         '<div id="tlb"><div class="sec">Can punch at</div>' + (locs.length ? locs.map(l => '<label class="chk"><input type="checkbox" class="tlc" value="' + esc(l.id) + '"' + ((d.locations || []).indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + ' <small class="muted">(' + l.radius + ' m)</small></label>').join('') : '<div class="muted">No locations added yet.</div>') + '</div>' +
+        '<label class="chk" id="tgb"><input type="checkbox" id="tgf"' + (d.geoFree ? ' checked' : '') + '> <span>Field staff – can punch anywhere<br><small class="muted">No approval needed. Selfie, GPS and address are still saved.</small></span></label>' +
         '<label class="chk"><input type="checkbox" id="tbo"' + (d.breakOn ? ' checked' : '') + '> Lunch break in/out</label><label class="f" id="tbb"><span>Allowed break (minutes)</span><input type="number" id="tbm" min="0" value="' + esc(d.breakMin || '') + '"></label>';
     }
     if (kind === 'fine') {
@@ -2125,7 +2134,7 @@
       '<button class="btn" id="tsv">Save Template</button>' + (t.id ? '<div class="gap"></div><button class="btn warn" id="tdl">Delete template</button>' : '');
     page(t.id ? 'Edit ' + TPL_T[kind][1] : 'New ' + TPL_T[kind][1], b, { back: true, center: true });
     const sync = () => {
-      if (kind === 'att') { $('#tlb').classList.toggle('hidden', !$('#tsf').checked); $('#tbb').classList.toggle('hidden', !$('#tbo').checked); }
+      if (kind === 'att') { $('#tlb').classList.toggle('hidden', !$('#tsf').checked); $('#tgb').classList.toggle('hidden', !$('#tsf').checked); $('#tbb').classList.toggle('hidden', !$('#tbo').checked); }
       if (kind === 'fine') $$('.frule').forEach(r => { const on2 = $('.fon', r).checked, ac = $('.fac', r).value; $('.fbody', r).classList.toggle('hidden', !on2); $('.fam', r).classList.toggle('hidden', ac !== 'fixed'); $('.fau', r).classList.toggle('hidden', !ac); });
     };
     $$('input,select', app).forEach(x => x.addEventListener('change', sync)); sync();
@@ -2133,7 +2142,7 @@
     on('tsv', async () => {
       let data = {};
       if (kind === 'shift') data = { start: val('ts'), end: val('te') };
-      if (kind === 'att') data = { selfie: $('#tsf').checked, locations: $$('.tlc:checked').map(x => x.value), breakOn: $('#tbo').checked, breakMin: val('tbm') };
+      if (kind === 'att') data = { selfie: $('#tsf').checked, locations: $$('.tlc:checked').map(x => x.value), geoFree: $('#tsf').checked && $('#tgf').checked, breakOn: $('#tbo').checked, breakMin: val('tbm') };
       if (kind === 'fine') $$('.frule').forEach(r => { data[r.dataset.k] = { on: $('.fon', r).checked, grace: $('.fgr', r).value, action: $('.fac', r).value, amount: $('.famt', r).value, auto: $('.fauto', r).checked }; });
       try { await api('saveTemplate', { tpl: { id: t.id, kind: kind, firmId: f.id, name: val('tn'), data: data, staff: $$('.asc:checked').map(x => x.value) } }); toast('Template saved'); history.back(); }
       catch (e) { toast(e.message, true); }
@@ -2248,6 +2257,70 @@
     const set = async (ids, lv) => { try { const r = await api('setSalaryAccess', { userIds: ids, level: lv }); toast('Saved for ' + ids.length + ' staff'); renderSalAccess(); } catch (e) { toast(e.message, true); } };
     $$('.lvbtn').forEach(x => x.onclick = () => levelSheet('Salary Access – ' + list.find(u => u.id === x.dataset.u).name, x.dataset.v, lv => set([x.dataset.u], lv)));
     on('bulk', () => levelSheet('Salary Access – ' + $$('.sac:checked').length + ' staff', '', lv => set($$('.sac:checked').map(x => x.value), lv)));
+  }
+
+  // ================= ATTENDANCE RULES PER BUSINESS (v6.3) =================
+  async function renderAttRules() {
+    const f = curFirm(); if (!f) return go('#/home');
+    const j = await api('getAttRules', { firmId: f.id });
+    const r = j.rules, dis = j.canEdit ? '' : ' disabled';
+    const dd = x => { const q = String(x).split('-').map(Number); return q[2] + ' ' + MN[q[1] - 1] + ', ' + q[0]; };
+    const sw = (id, on, title, sub) => '<label class="chk" style="border:0"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + dis + '> <span><b>' + title + '</b><br><small class="muted">' + sub + '</small></span></label>';
+    let b = '<div class="info">These rules apply to every staff member of <b>' + esc(f.name) + '</b>. A change works from today; closed past days and locked months stay as they are.</div>' +
+      '<div class="frule">' + sw('rhd', r.hd, 'Half-day rule', 'ON: punch in + out needed, Half Day if worked less than the hours below.<br>OFF: a single punch-in marks Present (punch-out optional).') +
+      '<div class="fbody" id="bhd"><label class="f"><span>Half day if worked less than (hours)</span><input type="number" step="0.25" min="0.25" max="12" id="rhh" value="' + esc(r.hdHours) + '"' + dis + '></label></div></div>' +
+      '<div class="frule">' + sw('rlt', r.late, 'Late-coming fine', 'Fine when staff punch in after shift start + grace.') +
+      '<div class="fbody" id="blt"><label class="f"><span>Late grace (minutes)</span><input type="number" min="0" max="180" id="rlg" value="' + esc(r.lateGrace) + '"' + dis + '></label></div></div>' +
+      '<div class="frule">' + sw('rer', r.early, 'Early-out fine', 'Fine when staff punch out before shift end − grace.') +
+      '<div class="fbody" id="ber"><label class="f"><span>Early-out grace (minutes)</span><input type="number" min="0" max="180" id="reg" value="' + esc(r.earlyGrace) + '"' + dis + '></label></div></div>' +
+      '<small class="muted">When a fine is OFF here, no such fine is made for this business – even for staff on a Fine Rule Template. When it is ON, staff on a Fine Rule Template follow their template\'s grace and fine.</small><div class="gap"></div>' +
+      (j.canEdit ? '<button class="btn" id="rsv">Save rules</button>' : '<div class="muted center">Only admins, or managers who can mark attendance, can change these rules.</div>');
+    if (j.history.length > 1) b += '<div class="sec">Changes</div>' + j.history.filter(h => h.by !== 'Before v6.3').map(h => '<div class="log"><b>From ' + esc(dd(h.from)) + '</b> · Half day ' + (h.hd ? h.hdHours + ' h' : 'OFF') + ' · Late ' + (h.late ? h.lateGrace + ' min' : 'OFF') + ' · Early-out ' + (h.early ? h.earlyGrace + ' min' : 'OFF') + '<br><span class="muted">By ' + esc(h.by) + ' on ' + esc(h.at) + '</span></div>').join('');
+    page('Attendance rules', b, { back: true, center: true, sub: f.name });
+    const sync = () => { $('#bhd').classList.toggle('hidden', !$('#rhd').checked); $('#blt').classList.toggle('hidden', !$('#rlt').checked); $('#ber').classList.toggle('hidden', !$('#rer').checked); };
+    ['rhd', 'rlt', 'rer'].forEach(i => $('#' + i).addEventListener('change', sync)); sync();
+    on('rsv', async () => {
+      const d = { hd: $('#rhd').checked, hdHours: val('rhh'), late: $('#rlt').checked, lateGrace: val('rlg'), early: $('#rer').checked, earlyGrace: val('reg') };
+      try { await api('saveAttRules', { firmId: f.id, rules: d }); toast('Rules saved for ' + f.name); renderAttRules(); } catch (e) { toast(e.message, true); }
+    });
+  }
+
+  // ================= PUNCH LOCATION (field staff) =================
+  async function renderPunchLoc() {
+    const f = curFirm(); if (!f) return go('#/home');
+    const j = await api('listTeam', { kind: 'staff', firmId: f.id });
+    const list = j.users.filter(u => u.active && u.selfie);
+    let tpls = {}; try { (await api('listTemplates', { firmId: f.id, kind: 'att' }, true)).list.forEach(t => tpls[t.id] = t.name); } catch (_) { }
+    S.plF = S.plF || '';
+    const nm = v => v ? 'Anywhere' : 'Allowed locations';
+    let b = '<div class="info"><b>Anywhere (field staff)</b>: punch from any place without approval – selfie, GPS and address are still saved and GPS must be on. <b>Allowed locations</b>: punching outside goes to the manager for approval.</div>' +
+      '<div class="sbox"><span class="sic">' + ic('search', 18) + '</span><input type="text" id="q" placeholder="Search by staff name"></div>' +
+      '<div class="chips">' + [['', 'All Staff'], ['N', 'Allowed locations'], ['Y', 'Anywhere']].map(c => '<button data-f="' + c[0] + '" class="' + (S.plF === c[0] ? 'on' : '') + '">' + c[1] + '</button>').join('') + '</div>' +
+      '<div class="card" style="padding:4px 14px"><label class="chk"><input type="checkbox" id="sall"> <b>Select All</b></label>' +
+      (list.length ? '' : '<div class="muted" style="padding:10px 0">No staff with selfie punch.</div>') +
+      list.filter(u => !S.plF || (S.plF === 'Y') === !!u.geoFree).map(u => {
+        const tp = u.attTpl && tpls[u.attTpl];
+        return '<div class="sarow" data-n="' + esc(u.name.toLowerCase()) + '"><label class="chk" style="border:0;flex:1"><input type="checkbox" class="sac" value="' + esc(u.id) + '"' + (tp || !u.canEdit ? ' disabled' : '') + '> <span>' + esc(u.name) +
+          (tp ? '<small class="muted" style="display:block">Set by template: ' + esc(tp) + '</small>' : '') + '</span></label>' +
+          '<button class="lvbtn" data-u="' + esc(u.id) + '" data-v="' + (u.geoFree ? 'Y' : '') + '"' + (u.canEdit && !tp ? '' : ' disabled') + '>' + nm(u.geoFree) + ' ' + ic('down', 14) + '</button></div>';
+      }).join('') + '</div>' +
+      '<div style="height:70px"></div><div class="slbar"><button class="btn" id="bulk" disabled>Set for selected</button></div>';
+    page('Punch Location', b, { back: true, center: true, sub: f.name });
+    const cnt = () => { const n = $$('.sac:checked').length; $('#bulk').disabled = !n; $('#bulk').textContent = n ? 'Set for ' + n + ' selected' : 'Set for selected'; };
+    $$('.sac').forEach(x => x.onchange = cnt);
+    $('#sall').onchange = e => { $$('.sac').forEach(x => { if (!x.disabled && !x.closest('.sarow').classList.contains('hidden')) x.checked = e.target.checked; }); cnt(); };
+    $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $$('.sarow').forEach(r => r.classList.toggle('hidden', r.dataset.n.indexOf(q) < 0)); };
+    $$('.chips [data-f]').forEach(x => x.onclick = () => { S.plF = x.dataset.f; renderPunchLoc(); });
+    const sheet = (title, cur, fn) => {
+      modal('<div class="sht2"><b>' + esc(title) + '</b><button id="mx">' + ic('x', 20) + '</button></div>' +
+        [['', 'Only at allowed locations', 'Punching outside goes to the manager for approval'], ['Y', 'Anywhere (field staff)', 'No approval. Selfie, GPS and address are saved. GPS must be on.']].map(l => '<label class="lvopt"><input type="radio" name="lv" value="' + l[0] + '"' + (l[0] === cur ? ' checked' : '') + '><span><b>' + l[1] + '</b><small>' + l[2] + '</small></span></label>').join('') +
+        '<div class="row2" style="margin-top:12px"><button class="btn ghost" id="lc">Cancel</button><button class="btn" id="ls">Save</button></div>');
+      on('mx', closeModal); on('lc', closeModal);
+      on('ls', () => { const x = $('input[name=lv]:checked'); if (!x) return toast('Choose an option', true); closeModal(); fn(x.value === 'Y'); });
+    };
+    const set = async (ids, v) => { try { const r = await api('setGeoFree', { userIds: ids, value: v }); toast('Saved for ' + r.changed + ' staff' + (r.skipped ? ' (' + r.skipped + ' on a template – change the template)' : '')); renderPunchLoc(); } catch (e) { toast(e.message, true); } };
+    $$('.lvbtn').forEach(x => x.onclick = () => sheet('Punch Location – ' + list.find(u => u.id === x.dataset.u).name, x.dataset.v, v => set([x.dataset.u], v)));
+    on('bulk', () => sheet('Punch Location – ' + $$('.sac:checked').length + ' staff', null, v => set($$('.sac:checked').map(x => x.value), v)));
   }
 
   // ================= STAFF APP USAGE =================
@@ -2468,7 +2541,7 @@
     'Account Settings': 'खाता सेटिंग्स', 'Personal Info': 'व्यक्तिगत जानकारी', 'Personal Information': 'व्यक्तिगत जानकारी', 'Employment Information': 'नौकरी की जानकारी',
     'Profile Information': 'प्रोफ़ाइल जानकारी', 'Logout': 'लॉग आउट', 'Log out': 'लॉग आउट', 'Log out?': 'लॉग आउट करें?', 'Name': 'नाम', 'Contact Number': 'मोबाइल नंबर',
     'Staff ID': 'स्टाफ़ आईडी', 'Role': 'पद', 'Staff': 'स्टाफ़', 'Business': 'कंपनी', 'Joining Date': 'जॉइनिंग तारीख', 'Shift': 'शिफ्ट', 'Salary Type': 'वेतन का प्रकार',
-    'Monthly': 'मासिक', 'Daily': 'दैनिक', 'Hourly': 'प्रति घंटा', 'Selfie Attendance': 'सेल्फ़ी हाज़िरी', 'Not Added': 'नहीं जोड़ा', 'Yes': 'हाँ', 'Off': 'बंद', 'Common Shift': 'सामान्य शिफ्ट',
+    'Monthly': 'मासिक', 'Daily': 'दैनिक', 'Hourly': 'प्रति घंटा', 'Selfie Attendance': 'सेल्फ़ी हाज़िरी', 'Punch Location': 'पंच की जगह', 'Anywhere (field staff)': 'कहीं से भी (फील्ड स्टाफ)', 'Allowed locations only': 'केवल तय जगह से', 'Not Added': 'नहीं जोड़ा', 'Yes': 'हाँ', 'Off': 'बंद', 'Common Shift': 'सामान्य शिफ्ट',
     'Change password': 'पासवर्ड बदलें', 'App PIN lock': 'ऐप पिन लॉक', 'Attendance reminders': 'हाज़िरी रिमाइंडर', 'Turn on / send a test notification': 'चालू करें / टेस्ट सूचना भेजें',
     'Install app on this phone': 'इस फ़ोन पर ऐप इंस्टॉल करें', 'Language / भाषा': 'भाषा / Language',
     'Current password': 'मौजूदा पासवर्ड', 'New password (min 6 characters)': 'नया पासवर्ड (कम से कम 6 अक्षर)', 'Confirm new password': 'नया पासवर्ड दोबारा लिखें', 'Save password': 'पासवर्ड सेव करें',

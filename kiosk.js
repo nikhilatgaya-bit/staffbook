@@ -381,6 +381,7 @@
       '<button id="s2"><span>Face Detection Check</span><em>' + SL[st.strict || 'normal'] + '</em>' + SV('right') + '</button>' +
       '<button id="s3"><span>Accidental Attendance Check</span><em>' + GL(st.gapMin) + '</em>' + SV('right') + '</button>' +
       '<button id="s4"><span>Blink Check</span><em>' + (st.blink === 'on' ? 'On' : 'Off') + '</em>' + SV('right') + '</button>' +
+      '<button id="s6"><span>Attendance by</span><em>' + (st.scanMode === 'single' ? 'Single scan' : 'In & Out scans') + '</em>' + SV('right') + '</button>' +
       '<button id="s5" class="red"><span>Log Out</span>' + SV('right') + '</button></div>');
     on('cx', closeModal);
     const save = async patch => { try { await adminApi('saveKioskSettings', { kioskKey: K.key, settings: patch }); await refreshData(true); toast('Saved'); settingsSheet(); } catch (e) { toast(e.message, true); } };
@@ -395,6 +396,7 @@
     });
     on('s2', () => pick('Face Detection Check', [['strict', 'Strict – fewer wrong matches'], ['normal', 'Normal'], ['relaxed', 'Relaxed – easier in poor light']], st.strict || 'normal', v => save({ strict: v })));
     on('s3', () => pick('Accidental Attendance Check', [['0', 'Off'], ['2', '2 minutes'], ['5', '5 minutes'], ['10', '10 minutes'], ['30', '30 minutes']], st.gapMin || '2', v => save({ gapMin: v })));
+    on('s6', () => pick('Attendance by', [['inout', 'In & Out scans – first scan In, last scan Out (business half-day rule applies)'], ['single', 'Single scan = Present – later scans only save the Out time']], st.scanMode || 'inout', v => save({ scanMode: v })));
     on('s4', () => pick('Blink Check', [['off', 'Off'], ['on', 'On – staff must blink (stops photos being used)']], st.blink || 'off', v => save({ blink: v })));
     on('s5', () => {
       modal('<h3>Log out this kiosk?</h3><p class="muted">This device will stop taking attendance and the kiosk will be removed.' + (K.queue.length ? ' <b>' + K.queue.length + ' scan(s) are still waiting to upload and will be lost.</b>' : '') + '</p><button class="kbtn red" id="y">Log Out</button><div class="gap"></div><button class="kbtn ghost" id="n">Cancel</button>');
@@ -587,7 +589,7 @@
     }
     if (!res) { K.queue.push(q); saveQueue(); updateFoot(); syncQueue(); }
     if (res && res.result === 'repeat') { K.last[s.id] = { ts: ts, label: res.label }; jset('sbk_last', K.last); await showResult(s, 'warn', 'Already Marked At ' + t12(res.time), res.label); return; }
-    if (res && res.result === 'done') { await showResult(s, 'warn', 'Already Punched Out Today', ''); return; }
+    if (res && res.result === 'done') { await showResult(s, 'warn', ((K.data && K.data.kiosk.settings) || {}).scanMode === 'single' ? 'Already Marked Today' : 'Already Punched Out Today', ''); return; }
     K.last[s.id] = { ts: ts, label: res ? res.label : '' }; jset('sbk_last', K.last);
     await showResult(s, 'ok', 'Marked Attendance At ' + t12ms(ts), res ? res.label : 'Saved offline – will upload automatically');
   }
